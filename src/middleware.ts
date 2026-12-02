@@ -1,60 +1,133 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { jwtVerify } from "jose";
 
-const JWT_SECRET = process.env.JWT_SECRET || "asadero-default-secret-key-change-me";
-const key = new TextEncoder().encode(JWT_SECRET);
 const COOKIE_NAME = "asadero_admin_token";
+const WAITER_COOKIE_NAME = "asadero_waiter_token";
+
+function getJwtSecretKey(): Uint8Array | null {
+  const secret = process.env.JWT_SECRET?.trim();
+  if (!secret) return null;
+  return new TextEncoder().encode(secret);
+}
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  const token = request.cookies.get(COOKIE_NAME)?.value;
+  const method = request.method.toUpperCase();
+  const key = getJwtSecretKey();
 
-  let isValid = false;
+  const adminToken = request.cookies.get(COOKIE_NAME)?.value;
+  const waiterToken = request.cookies.get(WAITER_COOKIE_NAME)?.value;
+
+  let isAdminValid = false;
   let userRole: string | null = null;
-  if (token) {
+  if (adminToken && key) {
     try {
-      const { payload } = await jwtVerify(token, key);
-      isValid = true;
-      userRole = (payload.role as string) || null;
+      const { payload } = await jwtVerify(adminToken, key, { algorithms: ["HS256"] });
+      if (payload.userId && payload.role) {
+        isAdminValid = true;
+        userRole = String(payload.role);
+      }
     } catch {
-      isValid = false;
+      isAdminValid = false;
     }
   }
 
-  // Rutas de API protegidas
-  if (pathname.startsWith("/api/admin")) {
-    if (pathname === "/api/admin/auth/login") {
-      return NextResponse.next();
+  let isWaiterValid = false;
+  if (waiterToken && key) {
+    try {
+      const { payload } = await jwtVerify(waiterToken, key, { algorithms: ["HS256"] });
+      if (payload.role === "WAITER" && payload.waiterId) {
+        isWaiterValid = true;
+      }
+    } catch {
+      isWaiterValid = false;
     }
-    if (!isValid) {
+  }
+
+  // 1. Endpoint de subida de imágenes: exclusivo de Administradores autenticados
+  if (pathname === "/api/upload" || pathname.startsWith("/api/upload/")) {
+    if (!isAdminValid) {
       return NextResponse.json(
-        { success: false, data: null, message: "No autorizado. Token inválido o ausente." },
+        { success: false, data: null, message: "No autorizado. Inicia sesión como administrador." },
         { status: 401 }
       );
     }
     return NextResponse.next();
   }
 
-  // Rutas de páginas administrativas
+  // 2. Rutas operativas de mesas (/api/tables/*)
+  if (pathname.startsWith("/api/tables")) {
+    // Excepciones explícitas para comensales QR (la ruta /api/tables/order valida precios contra BD)
+    if (pathname === "/api/tables/order" && method === "POST") {
+      return NextResponse.next();
+    }
+    if (/^\/api\/tables\/[^/]+\/bill-request$/.test(pathname) && method === "POST") {
+      return NextResponse.next();
+    }
+
+    // Cobro definitivo y anulación de ítems: exclusivos de Admin/SuperAdmin
+    const isAdminOnlyTableAction =
+      /^\/api\/tables\/[^/]+\/checkout$/.test(pathname) ||
+      /^\/api\/tables\/items\/[^/]+\/cancel$/.test(pathname);
+
+    if (isAdminOnlyTableAction) {
+      if (!isAdminValid) {
+        return NextResponse.json(
+          { success: false, data: null, message: "Acción exclusiva de caja/administración." },
+          { status: 401 }
+        );
+      }
+      return NextResponse.next();
+    }
+
+    // Resto de rutas de mesas (/api/tables, confirm, deliver, transfer, assign-waiter): Admin o Mesero
+    if (!isAdminValid && !isWaiterValid) {
+      return NextResponse.json(
+        { success: false, data: null, message: "No autorizado. Inicia sesión como personal." },
+        { status: 401 }
+      );
+    }
+    return NextResponse.next();
+  }
+
+  // 3. Rutas de API administrativas (/api/admin/*)
+  if (pathname.startsWith("/api/admin")) {
+    if (pathname === "/api/admin/auth/login" || pathname === "/api/admin/auth/logout") {
+      return NextResponse.next();
+    }
+    if (!isAdminValid) {
+      return NextResponse.json(
+        { success: false, data: null, message: "No autorizado. Token inválido o ausente." },
+        { status: 401 }
+      );
+    }
+    if (pathname.startsWith("/api/admin/owner") && userRole !== "SUPER_ADMIN") {
+      return NextResponse.json(
+        { success: false, data: null, message: "Acceso reservado exclusivamente para el Super Admin." },
+        { status: 403 }
+      );
+    }
+    return NextResponse.next();
+  }
+
+  // 4. Rutas de páginas administrativas (/admin/*)
   if (pathname.startsWith("/admin")) {
     const isLoginPage = pathname === "/admin/login";
 
-    if (!isValid && !isLoginPage) {
+    if (!isAdminValid && !isLoginPage) {
       const url = request.nextUrl.clone();
       url.pathname = "/admin/login";
       return NextResponse.redirect(url);
     }
 
-    if (isValid && isLoginPage) {
+    if (isAdminValid && isLoginPage) {
       const url = request.nextUrl.clone();
       url.pathname = userRole === "SUPER_ADMIN" ? "/admin/owner" : "/admin/dashboard";
       return NextResponse.redirect(url);
     }
 
     // Separación estricta de rutas por rol
-    if (isValid) {
-      // 1. Si es SUPER_ADMIN: únicamente tiene acceso a /admin/owner, /admin/caja y /admin/settings.
-      // Si intenta ingresar a /admin/dashboard o a rutas operativas, redirigir de inmediato al panel del dueño
+    if (isAdminValid) {
       if (userRole === "SUPER_ADMIN") {
         const allowedOwnerPaths = ["/admin/owner", "/admin/caja", "/admin/settings"];
         const isAllowed = allowedOwnerPaths.some(
@@ -67,7 +140,6 @@ export async function middleware(request: NextRequest) {
         }
       }
 
-      // 2. Si es ADMIN operativo (caja): no puede ingresar a /admin/owner
       if (userRole === "ADMIN" && pathname.startsWith("/admin/owner")) {
         const url = request.nextUrl.clone();
         url.pathname = "/admin/dashboard";
@@ -80,5 +152,10 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin/:path*", "/api/admin/:path*"],
+  matcher: [
+    "/admin/:path*",
+    "/api/admin/:path*",
+    "/api/upload",
+    "/api/tables/:path*",
+  ],
 };

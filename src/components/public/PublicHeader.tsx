@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { Search, X, ChevronLeft, ChevronRight, Flame } from "lucide-react";
+import { SmartImage } from "@/components/common/SmartImage";
 import { getRestaurantOpenStatus } from "@/lib/openingHours";
 
 interface PublicHeaderProps {
@@ -101,11 +102,13 @@ export function PublicHeader({
               index === currentSlide ? "opacity-100 z-10" : "opacity-0 pointer-events-none z-0"
             }`}
           >
-            <img
+            <SmartImage
               src={imgUrl}
               alt={`Portada Pío Pío ${index + 1}`}
-              className="w-full h-full object-cover"
-              loading={index === 0 ? "eager" : "lazy"}
+              fill
+              sizes="(max-width: 768px) 100vw, 768px"
+              priority={index === 0}
+              className="object-cover"
             />
             {/* Degradados cinemáticos para legibilidad */}
             <div className="absolute inset-0 bg-gradient-to-t from-[#0f1115] via-[#0f1115]/40 to-black/50" />
@@ -133,16 +136,16 @@ export function PublicHeader({
             <button
               onClick={handlePrev}
               aria-label="Foto anterior"
-              className="absolute left-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/50 hover:bg-black/80 backdrop-blur-sm text-white flex items-center justify-center border border-white/10 active:scale-90 transition-all opacity-70 hover:opacity-100"
+              className="absolute left-2 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-black/50 hover:bg-black/80 backdrop-blur-sm text-white flex items-center justify-center border border-white/10 active:scale-90 transition-all opacity-75 hover:opacity-100"
             >
-              <ChevronLeft className="w-4 h-4" />
+              <ChevronLeft className="w-5 h-5" />
             </button>
             <button
               onClick={handleNext}
               aria-label="Siguiente foto"
-              className="absolute right-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/50 hover:bg-black/80 backdrop-blur-sm text-white flex items-center justify-center border border-white/10 active:scale-90 transition-all opacity-70 hover:opacity-100"
+              className="absolute right-2 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-black/50 hover:bg-black/80 backdrop-blur-sm text-white flex items-center justify-center border border-white/10 active:scale-90 transition-all opacity-75 hover:opacity-100"
             >
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-5 h-5" />
             </button>
           </>
         )}
@@ -177,10 +180,13 @@ export function PublicHeader({
         <div className="flex items-end gap-3.5 sm:gap-4">
           {/* Logo Oficial Grande de Pío Pío (80×80px) */}
           <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-2xl sm:rounded-3xl overflow-hidden border-2 border-amber-400 shadow-2xl shadow-black bg-amber-950 flex-shrink-0 p-1 group">
-            <div className="w-full h-full rounded-xl sm:rounded-2xl overflow-hidden bg-gradient-to-tr from-[#1b0903] via-[#2d1105] to-[#120601] flex items-center justify-center">
-              <img
+            <div className="relative w-full h-full rounded-xl sm:rounded-2xl overflow-hidden bg-gradient-to-tr from-[#1b0903] via-[#2d1105] to-[#120601] flex items-center justify-center">
+              <SmartImage
                 src={logoUrl || "/logo-pio-pio.png"}
                 alt={restaurantName || "Pío Pío Asadero y Restaurante"}
+                width={96}
+                height={96}
+                priority
                 className="w-full h-full object-cover transform group-hover:scale-105 transition-transform duration-300"
               />
             </div>
@@ -236,7 +242,7 @@ export function PublicHeader({
                 type="button"
                 onClick={() => onSearchChange("")}
                 aria-label="Limpiar búsqueda"
-                className="w-6 h-6 flex items-center justify-center rounded-full bg-gray-800 text-gray-400 hover:text-white active:scale-90 transition-all flex-shrink-0 ml-1.5"
+                className="relative w-7 h-7 flex items-center justify-center rounded-full bg-gray-800 text-gray-400 hover:text-white active:scale-90 transition-all flex-shrink-0 ml-1.5 before:absolute before:-inset-2 before:content-['']"
               >
                 <X className="w-3.5 h-3.5" />
               </button>

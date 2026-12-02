@@ -9,7 +9,7 @@
 El sistema comprende una solución web completa orientada a la experiencia en dispositivos móviles (**Mobile-First**) dividida en dos módulos funcionales independientes y desacoplados:
 
 1. **Carta Digital de Clientes (PWA / Web Mobile)**: Acceso ultrarrápido y sin autenticación mediante código QR escaneado en mesa. Carga optimizada (< 1.5s en redes móviles 4G), despliegue automático del **Modal Promocional Flotante ("Especial del Día / Plato Estrella")** en el primer render, y una navegación principal basada en **3 Tarjetas Interactivas Superiores**:
-   - **Ver Menú Completo**: Despliega las 9 categorías gastronómicas apiladas verticalmente. Al ingresar a cualquiera de ellas, se muestran de manera exclusiva los platos de esa sección con botón directo de retorno a categorías.
+   - **Ver Menú Completo**: Despliega las 10 categorías gastronómicas apiladas verticalmente. Al ingresar a cualquiera de ellas, se muestran de manera exclusiva los platos de esa sección con botón directo de retorno a categorías.
    - **Promociones**: Muestra de forma destacada el plato estrella configurado junto con todos los platos en oferta o con descuento del asadero.
    - **Información**: Presentación oficial de Pío Pío, horarios de atención, dirección física, botones de contacto directo (WhatsApp y llamadas) y credenciales de la zona Wi-Fi con botón para copiar la clave al portapapeles.
    - **Modal de Detalle de Plato Centrado**: Ventana modal flotante perfectamente centrada vertical y horizontalmente en móviles (`DishDetailSheet`), con selector de porciones dinámicas.
@@ -31,10 +31,10 @@ El sistema comprende una solución web completa orientada a la experiencia en di
 | **Framework Full-Stack** | **Next.js 16 (App Router + Turbopack)** | Renderizado híbrido rápido, rutas de API integradas y tiempos de carga instantáneos en móviles. |
 | **Lenguaje** | **TypeScript 5.x** | Tipado estricto entre frontend, esquemas de validación y base de datos. |
 | **Estilos & UI** | **Tailwind CSS + Lucide Icons + Sonner** | Clases utilitarias ultra-optimizadas para mobile, feedback visual inmediato mediante Toasts. |
-| **Base de Datos** | **SQLite local (`prisma/dev.db`)** | Cero dependencias externas o daemons requeridos para ejecución local y desarrollo inmediato. |
+| **Base de Datos** | **PostgreSQL en Supabase (`DATABASE_URL` / `DIRECT_URL`)** | Alta disponibilidad serverless en la nube con pooler PgBouncer y conexión directa para migraciones Prisma. |
 | **ORM / Query Builder** | **Prisma ORM 6.x** | Migraciones seguras, autocompletado de tipos TypeScript y esquema declarativo. |
 | **Gestión de Estado & Cache** | **TanStack Query (React Query v5)** | Cacheo inteligente en cliente, invalidación reactiva de queries y actualizaciones optimistas (Optimistic UI) para switches rápidos de platos. |
-| **Almacenamiento de Multimedia** | **Local en `/public/uploads` con API REST** | Subida directa de fotos desde la cámara del smartphone o galería del personal de cocina. |
+| **Almacenamiento de Multimedia** | **Cloudinary (con respaldo local `/public/uploads`)** | Subida directa de fotos desde la cámara del smartphone o galería con validación de magic-bytes y conversión WebP. |
 | **Autenticación** | **JWT en HttpOnly Cookies + Middleware** | Sesiones seguras para el administrador con protección de rutas `/admin/*`. |
 
 ---

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import { getSessionUser } from "@/lib/auth";
+import { checkoutTableSession } from "@/services/tables.service";
 
 export const dynamic = "force-dynamic";
 
@@ -8,10 +9,18 @@ export async function POST(
   { params }: { params: Promise<{ sessionId: string }> }
 ) {
   try {
+    const authUser = await getSessionUser();
+    if (!authUser || (authUser.role !== "ADMIN" && authUser.role !== "SUPER_ADMIN")) {
+      return NextResponse.json(
+        { success: false, message: "No autorizado para cobrar mesas" },
+        { status: 401 }
+      );
+    }
+
     const { sessionId } = await params;
     const body = await request.json().catch(() => ({}));
     const {
-      closedBy = "Admin en Caja",
+      closedBy,
       paymentMethod = "CASH",
       cashPaidAmount,
       cashChange,
@@ -19,78 +28,36 @@ export async function POST(
       mixedTransfer,
     } = body;
 
-    const session = await prisma.tableSession.findUnique({
-      where: { id: sessionId },
-      include: { items: true },
+    const actorName = String(closedBy || authUser.name || "Admin en Caja").trim();
+
+    const result = await checkoutTableSession({
+      sessionId,
+      actorName,
+      paymentMethod,
+      cashPaidAmount,
+      cashChange,
+      mixedCash,
+      mixedTransfer,
     });
 
-    if (!session) {
-      return NextResponse.json(
-        { success: false, message: "Sesión de mesa no encontrada" },
-        { status: 404 }
-      );
+    if ("error" in result) {
+      return NextResponse.json({ success: false, message: result.error }, { status: result.status });
     }
-
-    if (session.status === "CLOSED") {
-      return NextResponse.json(
-        { success: false, message: "Esta mesa ya fue cobrada y liberada" },
-        { status: 400 }
-      );
-    }
-
-    // Recalcular total final definitivo
-    const validItems = session.items.filter((it) => it.status !== "CANCELLED");
-    const finalTotal = validItems.reduce((acc, it) => acc + Number(it.subtotal), 0);
-
-    // Formatear texto descriptivo de la forma de pago para el arqueo de caja
-    let paymentDesc = "Efectivo";
-    if (paymentMethod === "CASH") {
-      paymentDesc = `Efectivo${
-        cashPaidAmount
-          ? ` (Paga: $${Number(cashPaidAmount).toLocaleString()}, Cambio: $${Number(cashChange || 0).toLocaleString()})`
-          : ""
-      }`;
-    } else if (paymentMethod === "NEQUI") {
-      paymentDesc = "Nequi/Daviplata";
-    } else if (paymentMethod === "CARD") {
-      paymentDesc = "Datáfono/Tarjeta";
-    } else if (paymentMethod === "MIXED") {
-      const changeStr =
-        cashChange && Number(cashChange) > 0
-          ? `, Cambio: $${Number(cashChange).toLocaleString()}`
-          : "";
-      paymentDesc = `Pago Mixto (Efectivo: $${Number(mixedCash || 0).toLocaleString()}${changeStr} + Nequi: $${Number(
-        mixedTransfer || 0
-      ).toLocaleString()})`;
-    }
-
-    const fullClosedBy = `${closedBy} • ${paymentDesc}`;
-
-    // Cerrar sesión y liberar la mesa inmediatamente
-    const closedSession = await prisma.tableSession.update({
-      where: { id: sessionId },
-      data: {
-        status: "CLOSED",
-        total: finalTotal,
-        closedAt: new Date(),
-        closedBy: fullClosedBy,
-      },
-    });
 
     return NextResponse.json({
       success: true,
-      message: `¡Mesa #${session.tableNumber} cobrada y liberada con éxito (${paymentDesc})!`,
+      message: `¡Mesa #${result.data.tableNumber} cobrada y liberada con éxito (${result.data.paymentDesc})!`,
       data: {
-        tableNumber: session.tableNumber,
-        total: finalTotal,
-        closedAt: closedSession.closedAt,
-        closedBy: fullClosedBy,
+        tableNumber: result.data.tableNumber,
+        total: result.data.total,
+        closedAt: result.data.closedAt,
+        closedBy: result.data.closedBy,
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Error al cobrar y liberar mesa:", error);
     return NextResponse.json(
-      { success: false, message: "Error al cobrar y liberar la mesa", error: error.message },
+      { success: false, message: "Error al cobrar y liberar la mesa" },
       { status: 500 }
     );
   }

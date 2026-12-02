@@ -176,6 +176,34 @@ export function getBogotaDateString(date?: Date | number | string | null): strin
   }).format(d);
 }
 
+/**
+ * Formatea mes y año en español anclado a la zona horaria oficial America/Bogota.
+ */
+export function formatBogotaMonthYear(date: string | Date | null | undefined): string {
+  if (!date) return "—";
+  const d = typeof date === "string" ? new Date(date) : date;
+  if (isNaN(d.getTime())) return "—";
+  return new Intl.DateTimeFormat("es-ES", {
+    timeZone: BOGOTA_TIMEZONE,
+    month: "long",
+    year: "numeric",
+  }).format(d);
+}
+
+/**
+ * Retorna el año calendario de una fecha según America/Bogota.
+ */
+export function getBogotaYear(date: string | Date | null | undefined): number {
+  const d = date ? (typeof date === "string" ? new Date(date) : date) : new Date();
+  if (isNaN(d.getTime())) return new Date().getFullYear();
+  return Number(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: BOGOTA_TIMEZONE,
+      year: "numeric",
+    }).format(d)
+  );
+}
+
 
 
 

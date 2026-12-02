@@ -2,6 +2,24 @@
  * Utilidades para cálculo de ventas, métodos de pago y arqueo de caja
  */
 
+export type NumericValue = number | { toString(): string };
+
+/** Redondea montos en COP al entero más cercano evitando ruido de punto flotante IEEE-754. */
+export function roundCop(value: NumericValue | null | undefined): number {
+  if (value === null || value === undefined) return 0;
+  const num = Number(value);
+  return Number.isFinite(num) ? Math.round(num) : 0;
+}
+
+export interface SessionPaymentRecord {
+  method: string;
+  cashAmount: NumericValue;
+  digitalAmount: NumericValue;
+  cardAmount: NumericValue;
+  cashPaid?: NumericValue | null;
+  cashChange?: NumericValue | null;
+}
+
 export interface ParsedPayment {
   method: "CASH" | "NEQUI" | "CARD" | "MIXED";
   cash: number;
@@ -10,15 +28,118 @@ export interface ParsedPayment {
   total: number;
 }
 
-export function parseSessionPayment(session: {
+/**
+ * Construye el desglose estructurado de un pago a partir de los parámetros oficiales.
+ */
+export function buildPaymentBreakdown(params: {
+  paymentMethod?: string | null;
   total: number;
+  mixedCash?: number | string | null;
+  mixedTransfer?: number | string | null;
+  cashPaidAmount?: number | string | null;
+  cashChange?: number | string | null;
+}): {
+  method: "CASH" | "NEQUI" | "CARD" | "MIXED";
+  cashAmount: number;
+  digitalAmount: number;
+  cardAmount: number;
+  cashPaid: number | null;
+  cashChange: number | null;
+} {
+  const total = Math.max(0, roundCop(params.total));
+  const rawMethod = String(params.paymentMethod || "CASH").toUpperCase();
+
+  if (rawMethod === "NEQUI" || rawMethod === "DAVIPLATA" || rawMethod === "TRANSFER") {
+    return {
+      method: "NEQUI",
+      cashAmount: 0,
+      digitalAmount: total,
+      cardAmount: 0,
+      cashPaid: null,
+      cashChange: null,
+    };
+  }
+
+  if (rawMethod === "CARD" || rawMethod === "DATAFONO") {
+    return {
+      method: "CARD",
+      cashAmount: 0,
+      digitalAmount: 0,
+      cardAmount: total,
+      cashPaid: null,
+      cashChange: null,
+    };
+  }
+
+  if (rawMethod === "MIXED") {
+    const rawCash = Number(params.mixedCash);
+    const rawDigital = Number(params.mixedTransfer);
+    let cashAmount: number;
+    let digitalAmount: number;
+
+    if (Number.isFinite(rawCash) && rawCash >= 0) {
+      cashAmount = Math.min(total, roundCop(rawCash));
+      digitalAmount = Math.max(0, roundCop(total - cashAmount));
+    } else if (Number.isFinite(rawDigital) && rawDigital >= 0) {
+      digitalAmount = Math.min(total, roundCop(rawDigital));
+      cashAmount = Math.max(0, roundCop(total - digitalAmount));
+    } else {
+      cashAmount = Math.floor(total / 2);
+      digitalAmount = Math.max(0, roundCop(total - cashAmount));
+    }
+
+    const paid = Number(params.cashPaidAmount);
+    const change = Number(params.cashChange);
+    return {
+      method: "MIXED",
+      cashAmount,
+      digitalAmount,
+      cardAmount: 0,
+      cashPaid: Number.isFinite(paid) && paid >= 0 ? roundCop(paid) : null,
+      cashChange: Number.isFinite(change) && change >= 0 ? roundCop(change) : null,
+    };
+  }
+
+  const paid = Number(params.cashPaidAmount);
+  const change = Number(params.cashChange);
+  return {
+    method: "CASH",
+    cashAmount: total,
+    digitalAmount: 0,
+    cardAmount: 0,
+    cashPaid: Number.isFinite(paid) && paid >= 0 ? roundCop(paid) : null,
+    cashChange: Number.isFinite(change) && change >= 0 ? roundCop(change) : null,
+  };
+}
+
+/**
+ * Lee los montos de pago priorizando la tabla normalizada `SessionPayment`.
+ * Si la sesión histórica aún no tiene `payment`, usa el parser retroactivo sobre `closedBy`.
+ */
+export function parseSessionPayment(session: {
+  total: NumericValue;
   closedBy?: string | null;
+  payment?: SessionPaymentRecord | null;
 }): ParsedPayment {
-  const desc = session.closedBy || "";
   const total = Number(session.total || 0);
 
+  if (session.payment) {
+    const m = String(session.payment.method || "CASH").toUpperCase();
+    const method: ParsedPayment["method"] =
+      m === "NEQUI" || m === "CARD" || m === "MIXED" ? m : "CASH";
+    return {
+      method,
+      cash: Number(session.payment.cashAmount || 0),
+      digital: Number(session.payment.digitalAmount || 0),
+      card: Number(session.payment.cardAmount || 0),
+      total,
+    };
+  }
+
+  // Fallback retroactivo únicamente para registros históricos sin fila en session_payments
+  const desc = session.closedBy || "";
+
   if (desc.includes("Pago Mixto")) {
-    // Ej: Pago Mixto (Efectivo: $20.000 + Nequi: $15.000)
     const cashMatch = desc.match(/Efectivo:\s*\$([0-9.,]+)/i);
     const nequiMatch = desc.match(/Nequi:\s*\$([0-9.,]+)/i);
 
@@ -51,7 +172,6 @@ export function parseSessionPayment(session: {
     return { method: "CARD", cash: 0, digital: 0, card: total, total };
   }
 
-  // Efectivo por defecto
   return { method: "CASH", cash: total, digital: 0, card: 0, total };
 }
 

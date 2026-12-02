@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect, Suspense, useRef } from "react";
+import { useState, useMemo, useEffect, Suspense, useRef, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { PublicHeader } from "@/components/public/PublicHeader";
@@ -13,6 +13,7 @@ import { PromoModal } from "@/components/public/PromoModal";
 import { CartSheet } from "@/components/public/CartSheet";
 import { useCart } from "@/context/CartContext";
 import { IconRenderer } from "@/components/common/IconRenderer";
+import { SmartImage } from "@/components/common/SmartImage";
 import { formatPrice } from "@/lib/formatters";
 import { CategoryWithDishes, DishItem, PromoModalData } from "@/types";
 import { getRestaurantOpenStatus } from "@/lib/openingHours";
@@ -20,12 +21,10 @@ import {
   Sparkles,
   AlertCircle,
   RefreshCw,
-  Table,
   Wifi,
   ArrowLeft,
   UtensilsCrossed,
   Flame,
-  Info,
   Clock,
   MapPin,
   Phone,
@@ -42,11 +41,37 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+export interface PublicRestaurantSettings {
+  restaurantName?: string | null;
+  logoUrl?: string | null;
+  headerImages?: string[];
+  headerTagline?: string | null;
+  headerDescription?: string | null;
+  openingHours?: string | null;
+  address?: string | null;
+  whatsappNumber?: string | null;
+  wifiSsid?: string | null;
+  wifiPassword?: string | null;
+  facebookUrl?: string | null;
+  instagramUrl?: string | null;
+  websiteUrl?: string | null;
+}
+
 interface PublicMenuClientProps {
   initialCategories?: CategoryWithDishes[];
   initialPromo?: PromoModalData | null;
-  initialSettings?: any;
+  initialSettings?: PublicRestaurantSettings | null;
 }
+
+const emptySubscribe = () => () => { };
+const getStoredMesaSnapshot = () => {
+  try {
+    return sessionStorage.getItem("piopio_mesa") || localStorage.getItem("piopio_mesa") || null;
+  } catch {
+    return null;
+  }
+};
+const getServerMesaSnapshot = () => null;
 
 function ensureExternalUrl(url?: string | null): string {
   if (!url || !url.trim()) return "";
@@ -64,7 +89,12 @@ function MenuContent({
 }: PublicMenuClientProps) {
   const searchParams = useSearchParams();
   const urlMesa = searchParams?.get("mesa") || null;
-  const [mesaNumber, setMesaNumber] = useState<string | null>(urlMesa);
+  const storedMesa = useSyncExternalStore(
+    emptySubscribe,
+    getStoredMesaSnapshot,
+    getServerMesaSnapshot
+  );
+  const mesaNumber = urlMesa || storedMesa;
 
   // Carrito de compras y sesión de mesa
   const { isCartOpen, setIsCartOpen, setActiveTableNumber } = useCart();
@@ -74,23 +104,16 @@ function MenuContent({
       try {
         sessionStorage.setItem("piopio_mesa", urlMesa);
         localStorage.setItem("piopio_mesa", urlMesa);
-      } catch {}
-      setMesaNumber(urlMesa);
-      setActiveTableNumber(urlMesa);
-    } else {
-      try {
-        const savedMesa =
-          sessionStorage.getItem("piopio_mesa") || localStorage.getItem("piopio_mesa");
-        if (savedMesa) {
-          setMesaNumber(savedMesa);
-          setActiveTableNumber(savedMesa);
-        }
-      } catch {}
+      } catch { }
     }
-  }, [urlMesa, setActiveTableNumber]);
+    if (mesaNumber) {
+      setActiveTableNumber(mesaNumber);
+    }
+  }, [urlMesa, mesaNumber, setActiveTableNumber]);
 
   // Pestaña activa (menu | promos | info)
   const [activeTab, setActiveTab] = useState<"menu" | "promos" | "info">("menu");
+  const [slideDirection, setSlideDirection] = useState<"next" | "prev" | "none">("none");
 
   const [searchQuery, setSearchQuery] = useState("");
   const [isSearching, setIsSearching] = useState(false);
@@ -100,27 +123,25 @@ function MenuContent({
 
   // Referencias mutables para evitar stale closures en el listener popstate
   const selectedCategoryIdRef = useRef(selectedCategoryId);
-  selectedCategoryIdRef.current = selectedCategoryId;
-
   const selectedDishRef = useRef(selectedDish);
-  selectedDishRef.current = selectedDish;
-
   const isCartOpenRef = useRef(isCartOpen);
-  isCartOpenRef.current = isCartOpen;
-
   const activeTabRef = useRef(activeTab);
-  activeTabRef.current = activeTab;
-
   const isSearchingRef = useRef(isSearching);
-  isSearchingRef.current = isSearching;
-
   const searchQueryRef = useRef(searchQuery);
-  searchQueryRef.current = searchQuery;
 
-  // Inicializar estado base en el historial del navegador
+  useEffect(() => {
+    selectedCategoryIdRef.current = selectedCategoryId;
+    selectedDishRef.current = selectedDish;
+    isCartOpenRef.current = isCartOpen;
+    activeTabRef.current = activeTab;
+    isSearchingRef.current = isSearching;
+    searchQueryRef.current = searchQuery;
+  }, [selectedCategoryId, selectedDish, isCartOpen, activeTab, isSearching, searchQuery]);
+
+  // Inicializar estado base en el historial del navegador sin pisar modales activos
   useEffect(() => {
     if (typeof window !== "undefined") {
-      if (!window.history.state || !window.history.state.pioView) {
+      if (!window.history.state || (!window.history.state.pioView && !window.history.state.pioModal)) {
         window.history.replaceState({ pioView: "root" }, "");
       }
     }
@@ -144,16 +165,16 @@ function MenuContent({
         return;
       }
 
-      // 4. Si está dentro de una categoría, volver a la pantalla de Categorías
-      if (selectedCategoryIdRef.current) {
-        setSelectedCategoryId(null);
-        setSlideDirection("none");
+      // 4. Si está en la pestaña Promos o Info, volver primero a la pestaña de Menú
+      if (activeTabRef.current !== "menu") {
+        setActiveTab("menu");
         return;
       }
 
-      // 5. Si está en la pestaña Promos o Info, volver a la pestaña de Menú
-      if (activeTabRef.current !== "menu") {
-        setActiveTab("menu");
+      // 5. Si está dentro de una categoría en la pestaña Menú, volver a la pantalla de Categorías
+      if (selectedCategoryIdRef.current) {
+        setSelectedCategoryId(null);
+        setSlideDirection("none");
         return;
       }
     };
@@ -233,8 +254,6 @@ function MenuContent({
     if (currentCategoryIndex < 0 || currentCategoryIndex >= categories.length - 1) return null;
     return categories[currentCategoryIndex + 1];
   }, [categories, currentCategoryIndex]);
-
-  const [slideDirection, setSlideDirection] = useState<"next" | "prev" | "none">("none");
 
   const handleNextCategory = () => {
     if (!nextCategory) return;
@@ -445,12 +464,16 @@ function MenuContent({
     }
   };
 
-  const handleCopyWifi = () => {
+  const handleCopyWifi = async () => {
     const pass = settingsData?.wifiPassword || "Parrilla2026*";
-    navigator.clipboard.writeText(pass);
-    setCopiedWifi(true);
-    toast.success("¡Contraseña de Wi-Fi copiada al portapapeles!");
-    setTimeout(() => setCopiedWifi(false), 2500);
+    try {
+      await navigator.clipboard.writeText(pass);
+      setCopiedWifi(true);
+      toast.success("¡Contraseña de Wi-Fi copiada al portapapeles!");
+      setTimeout(() => setCopiedWifi(false), 2500);
+    } catch {
+      toast.error("No se pudo copiar automáticamente; selecciona la clave manualmente.");
+    }
   };
 
   return (
@@ -486,9 +509,8 @@ function MenuContent({
 
       {/* Contenido Principal */}
       <main
-        className={`flex-1 max-w-2xl w-full mx-auto px-4 ${
-          activeTab === "promos" ? "pt-5 sm:pt-6" : "py-5"
-        } space-y-6 pb-28`}
+        className={`flex-1 max-w-2xl w-full mx-auto px-4 ${activeTab === "promos" ? "pt-5 sm:pt-6" : "py-5"
+          } space-y-6 pb-28`}
       >
         {/* Estado de Carga */}
         {isLoadingMenu && (
@@ -606,13 +628,12 @@ function MenuContent({
                     transform: isDragging ? `translateX(${dragOffset}px)` : undefined,
                     transition: isDragging ? "none" : "transform 0.25s ease-out",
                   }}
-                  className={`space-y-4 touch-pan-y ${
-                    slideDirection === "next"
-                      ? "animate-in fade-in slide-in-from-right-8 duration-300"
-                      : slideDirection === "prev"
+                  className={`space-y-4 touch-pan-y ${slideDirection === "next"
+                    ? "animate-in fade-in slide-in-from-right-8 duration-300"
+                    : slideDirection === "prev"
                       ? "animate-in fade-in slide-in-from-left-8 duration-300"
                       : "animate-[fadeInUpSoft_0.32s_cubic-bezier(0.16,1,0.3,1)_both]"
-                  }`}
+                    }`}
                 >
                   {/* Barra de Navegación Horizontal Superior: Volver + Flechas de Categoría */}
                   <div className="flex items-center justify-between gap-2 p-2 bg-[#181b20] border border-gray-800 rounded-2xl shadow-sm">
@@ -757,10 +778,12 @@ function MenuContent({
             {promoData && promoData.isActive && (
               <div className="relative rounded-3xl overflow-hidden bg-[#181b20] border-2 border-orange-500/40 shadow-2xl">
                 <div className="relative h-48 sm:h-56 bg-gray-900">
-                  <img
+                  <SmartImage
                     src={promoData.imageUrl}
                     alt={promoData.title}
-                    className="w-full h-full object-cover"
+                    fill
+                    sizes="(max-width: 768px) 100vw, 768px"
+                    className="object-cover"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#181b20] via-transparent to-black/30" />
                   {promoData.badgeText && (
@@ -1104,7 +1127,13 @@ function MenuContent({
       {/* Footer del Comensal */}
       <footer className="mt-auto border-t border-gray-800/80 bg-[#14161a] py-6 px-4 text-center text-xs text-gray-500 space-y-2">
         <div className="flex items-center justify-center gap-2">
-          <img src="/logo-pio-pio.png" alt="Pío Pío" className="w-5 h-5 rounded-full" />
+          <SmartImage
+            src="/logo-pio-pio.png"
+            alt="Pío Pío"
+            width={20}
+            height={20}
+            className="w-5 h-5 rounded-full object-cover"
+          />
           <span className="font-extrabold text-gray-300">
             Asadero y Restaurante Pío Pío
           </span>

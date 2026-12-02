@@ -1,5 +1,5 @@
 import prisma from "@/lib/prisma";
-import { comparePassword, getSessionUser } from "@/lib/auth";
+import { comparePassword, comparePin, getSessionUser, hashPin, isPinHashed } from "@/lib/auth";
 
 export interface VerifyAuthResult {
   authorized: boolean;
@@ -24,15 +24,23 @@ export async function verifyAdminAuthorization(
   }
 
   try {
-    // 1. Obtener ajustes del asadero para chequear el PIN administrativo rápido
+    // 1. Obtener ajustes del asadero para chequear el PIN administrativo rápido (soporta bcrypt y migración legacy)
     const settings = await prisma.restaurantSettings.findUnique({
       where: { id: "default" },
     });
 
-    const configuredPin = settings?.adminPin || "1234";
+    const configuredPin = settings?.adminPin?.trim() || "";
 
-    // Si coincide con el PIN rápido (ej: "1234")
-    if (secret === configuredPin) {
+    if (configuredPin && (await comparePin(secret, configuredPin))) {
+      // Migración perezosa si aún estaba guardado en texto plano en BD
+      if (settings && settings.adminPin && !isPinHashed(settings.adminPin)) {
+        const hashed = await hashPin(secret);
+        await prisma.restaurantSettings.update({
+          where: { id: "default" },
+          data: { adminPin: hashed },
+        }).catch(() => null);
+      }
+
       const session = await getSessionUser().catch(() => null);
       return {
         authorized: true,
@@ -40,10 +48,27 @@ export async function verifyAdminAuthorization(
       };
     }
 
-    // 2. Verificar contra los usuarios con rol ADMIN en base de datos
-    const adminUsers = await prisma.user.findMany({
-      where: { role: "ADMIN" },
+    // 2. Verificar contra los administradores autorizados:
+    // si existe al menos un SUPER_ADMIN o PIN maestro configurado, solo SUPER_ADMIN aprueba por contraseña;
+    // en entornos iniciales sin SUPER_ADMIN ni adminPin, se mantiene fallback al ADMIN existente.
+    const superAdmins = await prisma.user.findMany({
+      where: { role: "SUPER_ADMIN" },
     });
+
+    for (const superAdmin of superAdmins) {
+      const match = await comparePassword(secret, superAdmin.passwordHash);
+      if (match) {
+        return {
+          authorized: true,
+          username: superAdmin.name || superAdmin.email || "Super Admin",
+        };
+      }
+    }
+
+    const adminUsers =
+      superAdmins.length === 0 && !configuredPin
+        ? await prisma.user.findMany({ where: { role: "ADMIN" } })
+        : [];
 
     for (const admin of adminUsers) {
       const match = await comparePassword(secret, admin.passwordHash);
@@ -55,8 +80,10 @@ export async function verifyAdminAuthorization(
       }
     }
 
-    // 3. Fallback de emergencia con variables de entorno
+    // 3. Fallback inicial solo si aún no existen administradores en la base de datos
     if (
+      superAdmins.length === 0 &&
+      adminUsers.length === 0 &&
       process.env.ADMIN_INITIAL_PASSWORD &&
       secret === process.env.ADMIN_INITIAL_PASSWORD
     ) {
@@ -71,12 +98,12 @@ export async function verifyAdminAuthorization(
       username: "",
       error: "PIN o contraseña de Administrador incorrecto",
     };
-  } catch (error: any) {
+  } catch (error) {
     console.error("Error al verificar autorización de admin:", error);
     return {
       authorized: false,
       username: "",
-      error: error.message || "Error al verificar autorización",
+      error: "Error al verificar autorización",
     };
   }
 }
@@ -100,8 +127,8 @@ export async function logAuditEvent({
   approvedBy: string;
   targetId?: string | null;
   targetType?: string | null;
-  previousData?: any;
-  newData?: any;
+  previousData?: unknown;
+  newData?: unknown;
 }) {
   try {
     return await prisma.auditLog.create({

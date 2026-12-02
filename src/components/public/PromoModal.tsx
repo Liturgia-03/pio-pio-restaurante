@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { X, Flame, Tag, ArrowRight, ArrowLeft, Sparkles, Utensils, Heart } from "lucide-react";
+import { useState, useEffect, useCallback, useSyncExternalStore } from "react";
+import { X, Flame, Tag, ArrowRight, ArrowLeft, Sparkles } from "lucide-react";
+import { SmartImage } from "@/components/common/SmartImage";
 import { formatPrice } from "@/lib/formatters";
+import { useBodyScrollLock } from "@/lib/use-body-scroll-lock";
 import { PromoModalData } from "@/types";
 
 interface PromoModalProps {
@@ -10,12 +12,28 @@ interface PromoModalProps {
   onNavigateToDish?: (dishId: string) => void;
 }
 
+const subscribeStorage = () => () => {};
+const getSeenSnapshot = () => {
+  try {
+    return Boolean(sessionStorage.getItem("hasSeenPromoModal"));
+  } catch {
+    return false;
+  }
+};
+const getServerSnapshot = () => false;
+
 export function PromoModal({ promo, onNavigateToDish }: PromoModalProps) {
-  // Inicializa activo en true si existe promo activa para que en SSR aparezca de inmediato
-  const [isOpen, setIsOpen] = useState<boolean>(() => {
-    if (!promo || !promo.isActive) return false;
-    return true;
-  });
+  const hasSeenInSession = useSyncExternalStore(
+    subscribeStorage,
+    getSeenSnapshot,
+    getServerSnapshot
+  );
+  const [isDismissed, setIsDismissed] = useState(false);
+
+  const isOpen =
+    Boolean(promo?.isActive) &&
+    !isDismissed &&
+    !(promo?.showOncePerSession && hasSeenInSession);
 
   // Paso activo: 1 = Bienvenida y Presentación, 2 = Promoción Especial del Día
   const [step, setStep] = useState<1 | 2>(1);
@@ -24,36 +42,10 @@ export function PromoModal({ promo, onNavigateToDish }: PromoModalProps) {
   const [isClosing, setIsClosing] = useState(false);
   const [isStepFading, setIsStepFading] = useState(false);
 
-  useEffect(() => {
-    if (!promo || !promo.isActive) {
-      setIsOpen(false);
-      return;
-    }
-
-    if (promo.showOncePerSession) {
-      try {
-        const alreadySeen = sessionStorage.getItem("hasSeenPromoModal");
-        if (alreadySeen) {
-          setIsOpen(false);
-          return;
-        }
-      } catch {}
-    }
-  }, [promo]);
-
-  useEffect(() => {
-    if (isOpen && !isClosing) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
-    }
-    return () => {
-      document.body.style.overflow = "";
-    };
-  }, [isOpen, isClosing]);
+  useBodyScrollLock(isOpen && !isClosing);
 
   // Cierre con animación suave de salida
-  const triggerClose = () => {
+  const triggerClose = useCallback(() => {
     setIsClosing(true);
     if (promo?.showOncePerSession) {
       try {
@@ -61,28 +53,33 @@ export function PromoModal({ promo, onNavigateToDish }: PromoModalProps) {
       } catch {}
     }
     setTimeout(() => {
-      setIsOpen(false);
+      setIsDismissed(true);
       setIsClosing(false);
     }, 280);
-  };
+  }, [promo?.showOncePerSession]);
 
   // Manejar el botón Atrás del celular para cerrar el modal suavemente
   useEffect(() => {
     if (!isOpen) return;
 
     if (typeof window !== "undefined") {
-      window.history.pushState({ pioModal: "promo" }, "");
+      if (!window.history.state) {
+        window.history.replaceState({ pioView: "root" }, "");
+      }
+      window.history.pushState({ ...(window.history.state || {}), pioModal: "promo" }, "");
     }
 
     const onPopState = () => {
-      triggerClose();
+      if (window.history.state?.pioModal !== "promo") {
+        triggerClose();
+      }
     };
 
     window.addEventListener("popstate", onPopState);
     return () => {
       window.removeEventListener("popstate", onPopState);
     };
-  }, [isOpen]);
+  }, [isOpen, triggerClose]);
 
   const handleDismiss = () => {
     if (typeof window !== "undefined" && window.history.state?.pioModal === "promo") {
@@ -103,7 +100,7 @@ export function PromoModal({ promo, onNavigateToDish }: PromoModalProps) {
 
   // Acción al pulsar el botón CTA del plato promocional
   const handleCtaClick = () => {
-    triggerClose();
+    handleDismiss();
     if (promo?.targetDishId) {
       setTimeout(() => {
         if (onNavigateToDish) {
@@ -134,13 +131,13 @@ export function PromoModal({ promo, onNavigateToDish }: PromoModalProps) {
         backdropFilter: "blur(24px)",
         WebkitBackdropFilter: "blur(24px)",
       }}
-      className={`fixed inset-0 z-50 flex items-center justify-center p-4 transition-all duration-300 ease-out ${
+      className={`fixed inset-0 z-50 flex items-center justify-center p-4 overscroll-contain transition-all duration-300 ease-out ${
         isClosing ? "opacity-0 pointer-events-none" : "opacity-100"
       }`}
       onClick={handleDismiss}
     >
       <div
-        className={`relative w-full max-w-sm overflow-hidden bg-[#181b20] border border-amber-500/35 rounded-3xl shadow-2xl shadow-black/90 transform transition-all duration-300 ease-out ${
+        className={`relative w-full max-w-sm max-h-[90dvh] overflow-y-auto overflow-x-hidden overscroll-contain my-auto no-scrollbar bg-[#181b20] border border-amber-500/35 rounded-3xl shadow-2xl shadow-black/90 transform transition-all duration-300 ease-out ${
           isClosing ? "scale-90 opacity-0 pointer-events-none" : "animate-modal-card"
         }`}
         onClick={(e) => e.stopPropagation()}
@@ -194,9 +191,12 @@ export function PromoModal({ promo, onNavigateToDish }: PromoModalProps) {
               <div className="relative mx-auto mt-2">
                 <div className="absolute -inset-2 bg-gradient-to-r from-amber-500 to-orange-600 rounded-full blur-md opacity-50 animate-logo-glow" />
                 <div className="relative w-24 h-24 rounded-full overflow-hidden border-3 border-amber-400 bg-amber-950 shadow-2xl flex items-center justify-center animate-logo-glow">
-                  <img
+                  <SmartImage
                     src="/logo-pio-pio.png"
                     alt="Pío Pío Asadero y Restaurante"
+                    width={96}
+                    height={96}
+                    priority
                     className="w-full h-full object-cover"
                   />
                 </div>
@@ -282,10 +282,12 @@ export function PromoModal({ promo, onNavigateToDish }: PromoModalProps) {
             <div className="flex flex-col animate-fade-in-up-1">
               {/* Imagen con Badge de Descuento */}
               <div className="relative w-full h-48 bg-gray-900">
-                <img
+                <SmartImage
                   src={promo.imageUrl}
                   alt={promo.title}
-                  className="w-full h-full object-cover"
+                  fill
+                  sizes="(max-width: 448px) 100vw, 448px"
+                  className="object-cover"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#181b20] via-transparent to-black/30" />
                 {promo.badgeText && (

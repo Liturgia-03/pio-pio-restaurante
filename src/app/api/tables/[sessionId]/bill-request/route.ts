@@ -14,19 +14,23 @@ export async function POST(
       where: { id: sessionId },
     });
 
-    if (!session || session.status === "CLOSED") {
+    if (!session || session.status === "CLOSED" || session.status === "CANCELLED") {
       return NextResponse.json(
         { success: false, message: "Sesión no válida o ya cerrada" },
         { status: 404 }
       );
     }
 
-    // Validar que no haya platos o adiciones pendientes de entrega en mesa
+    // Validar que no haya platos o adiciones pendientes de entrega en mesa (excluyendo llamados de mesero)
     const pendingItemsCount = await prisma.orderItem.count({
       where: {
         tableSessionId: sessionId,
         status: { not: "CANCELLED" },
         deliveredAt: null,
+        isSystemNotification: false,
+        NOT: {
+          dishName: { startsWith: "🔔 Llamado de Mesero" },
+        },
       },
     });
 
@@ -52,10 +56,14 @@ export async function POST(
       success: true,
       message: `Solicitud de cuenta enviada para la Mesa #${session.tableNumber}`,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error al solicitar cuenta:", error);
     return NextResponse.json(
-      { success: false, message: "Error al solicitar cuenta", error: error.message },
+      {
+        success: false,
+        message: "Error al solicitar cuenta",
+        error: "Internal error",
+      },
       { status: 500 }
     );
   }

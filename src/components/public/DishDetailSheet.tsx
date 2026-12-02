@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { X, Clock, Users, Flame, Check, Plus, ShoppingBag } from "lucide-react";
+import { X, Clock, Users, Flame, Check, Plus } from "lucide-react";
 import { formatPrice } from "@/lib/formatters";
+import { SmartImage } from "@/components/common/SmartImage";
 import { DishItem, Portion } from "@/types";
 import { useCart } from "@/context/CartContext";
+import { useBodyScrollLock } from "@/lib/use-body-scroll-lock";
 import { toast } from "sonner";
 
 interface DishDetailSheetProps {
@@ -13,29 +15,25 @@ interface DishDetailSheetProps {
 }
 
 export function DishDetailSheet({ dish, onClose }: DishDetailSheetProps) {
-  const { addItem, setIsCartOpen } = useCart();
-  const [selectedPortion, setSelectedPortion] = useState<Portion | null>(null);
+  const { addItem } = useCart();
+  const [portionOverride, setPortionOverride] = useState<{
+    dishId: string;
+    portion: Portion;
+  } | null>(null);
   const [isClosing, setIsClosing] = useState(false);
 
-  useEffect(() => {
-    if (dish && !isClosing) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
-    }
-    return () => {
-      document.body.style.overflow = "";
-    };
-  }, [dish, isClosing]);
+  const selectedPortion = dish
+    ? portionOverride?.dishId === dish.id
+      ? portionOverride.portion
+      : dish.portions?.find((p) => p.isDefault) || dish.portions?.[0] || null
+    : null;
 
-  useEffect(() => {
-    if (dish && dish.portions && dish.portions.length > 0) {
-      const defaultPortion = dish.portions.find((p) => p.isDefault) || dish.portions[0];
-      setSelectedPortion(defaultPortion);
-    } else {
-      setSelectedPortion(null);
-    }
-  }, [dish]);
+  const setSelectedPortion = (portion: Portion) => {
+    if (!dish) return;
+    setPortionOverride({ dishId: dish.id, portion });
+  };
+
+  useBodyScrollLock(Boolean(dish) && !isClosing);
 
   // Soporte de botón Atrás del celular con animación suave de salida
   useEffect(() => {
@@ -77,13 +75,13 @@ export function DishDetailSheet({ dish, onClose }: DishDetailSheetProps) {
     <div
       role="dialog"
       aria-modal="true"
-      className={`fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md transition-all duration-300 ease-out overflow-y-auto ${
+      className={`fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md transition-all duration-300 ease-out overflow-y-auto overscroll-contain ${
         isClosing ? "opacity-0 pointer-events-none" : "opacity-100 animate-in fade-in"
       }`}
       onClick={handleSmoothClose}
     >
       <div
-        className={`relative w-full max-w-md max-h-[88vh] overflow-y-auto no-scrollbar bg-[#181b20] border border-gray-800 rounded-3xl shadow-2xl transform transition-all duration-300 my-auto ${
+        className={`relative w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain no-scrollbar bg-[#181b20] border border-gray-800 rounded-3xl shadow-2xl transform transition-all duration-300 my-auto ${
           isClosing
             ? "scale-90 translate-y-6 opacity-0"
             : "scale-100 translate-y-0 opacity-100 animate-[modalPopIn_0.35s_cubic-bezier(0.16,1,0.3,1)_forwards]"
@@ -107,10 +105,12 @@ export function DishDetailSheet({ dish, onClose }: DishDetailSheetProps) {
 
         {/* Imagen Principal */}
         <div className="relative w-full h-56 sm:h-64 bg-gray-900">
-          <img
+          <SmartImage
             src={dish.imageUrl}
             alt={dish.name}
-            className={`w-full h-full object-cover ${!dish.isAvailable ? "grayscale opacity-70" : ""}`}
+            fill
+            sizes="(max-width: 640px) 100vw, 448px"
+            className={`object-cover ${!dish.isAvailable ? "grayscale opacity-70" : ""}`}
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#181b20] via-transparent to-black/20" />
           {!dish.isAvailable && (

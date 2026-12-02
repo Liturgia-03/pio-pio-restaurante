@@ -1,37 +1,39 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Crown,
   WalletCards,
   TrendingUp,
   TrendingDown,
   DollarSign,
-  Smartphone,
   RefreshCw,
   Users,
-  ShieldCheck,
   ShieldAlert,
-  Clock,
   KeyRound,
   PlusCircle,
   Trash2,
   Lock,
   Utensils,
   ShoppingBag,
-  CheckCircle2,
-  AlertCircle,
-  Eye,
-  EyeOff,
   UserCheck,
   UserX,
-  Receipt,
   Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 import { formatPrice, formatDateTime, formatTime, formatDate } from "@/lib/formatters";
 import { EXPENSE_CATEGORIES } from "@/lib/caja-helpers";
 import { useBodyScrollLock } from "@/lib/use-body-scroll-lock";
+
+interface AuditLogEntry {
+  id: string;
+  action: string;
+  description: string;
+  reason?: string | null;
+  approvedBy?: string | null;
+  createdAt: string;
+}
 
 interface OwnerStatsData {
   timestamp: string;
@@ -99,25 +101,15 @@ interface StaffUser {
 interface StaffWaiter {
   id: string;
   name: string;
-  pin: string;
+  pin?: string;
   isActive: boolean;
   createdAt: string;
 }
 
 export function OwnerDashboardView() {
+  const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<"live" | "staff" | "audit">("live");
-  const [stats, setStats] = useState<OwnerStatsData | null>(null);
-  const [isLoadingStats, setIsLoadingStats] = useState(true);
-
-  // Datos de personal
-  const [staffUsers, setStaffUsers] = useState<StaffUser[]>([]);
-  const [staffWaiters, setStaffWaiters] = useState<StaffWaiter[]>([]);
-  const [adminPin, setAdminPin] = useState<string>("1234");
-  const [isLoadingStaff, setIsLoadingStaff] = useState(false);
-
-  // Bitácora de auditoría
-  const [auditLogs, setAuditLogs] = useState<any[]>([]);
-  const [isLoadingAudit, setIsLoadingAudit] = useState(false);
+  const [adminPinConfiguredOverride, setAdminPinConfiguredOverride] = useState<boolean | null>(null);
 
   // Modales de gestión
   const [showCreateUserModal, setShowCreateUserModal] = useState(false);
@@ -143,66 +135,61 @@ export function OwnerDashboardView() {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // 1. Cargar Estadísticas en Vivo
-  const fetchStats = useCallback(async () => {
-    try {
+  const statsQuery = useQuery<OwnerStatsData | null>({
+    queryKey: ["owner-stats"],
+    queryFn: async () => {
       const res = await fetch("/api/admin/owner/stats");
       const json = await res.json();
-      if (json.success && json.data) {
-        setStats(json.data);
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsLoadingStats(false);
-    }
-  }, []);
+      return (json.data || null) as OwnerStatsData | null;
+    },
+    refetchInterval: 20000,
+    refetchIntervalInBackground: false,
+  });
 
-  // 2. Cargar Personal y Accesos
-  const fetchStaff = useCallback(async () => {
-    setIsLoadingStaff(true);
-    try {
+  const staffQuery = useQuery<{
+    users: StaffUser[];
+    waiters: StaffWaiter[];
+    adminPinConfigured: boolean;
+  }>({
+    queryKey: ["owner-staff"],
+    enabled: activeTab === "staff",
+    queryFn: async () => {
       const res = await fetch("/api/admin/owner/staff");
       const json = await res.json();
-      if (json.success && json.data) {
-        setStaffUsers(json.data.users || []);
-        setStaffWaiters(json.data.waiters || []);
-        setAdminPin(json.data.adminPin || "1234");
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsLoadingStaff(false);
-    }
-  }, []);
+      return {
+        users: (json.data?.users || []) as StaffUser[],
+        waiters: (json.data?.waiters || []) as StaffWaiter[],
+        adminPinConfigured: Boolean(json.data?.adminPinConfigured),
+      };
+    },
+  });
 
-  // 3. Cargar Auditoría
-  const fetchAudit = useCallback(async () => {
-    setIsLoadingAudit(true);
-    try {
+  const auditQuery = useQuery<AuditLogEntry[]>({
+    queryKey: ["owner-audit"],
+    enabled: activeTab === "audit",
+    queryFn: async () => {
       const res = await fetch("/api/admin/audit?limit=40");
       const json = await res.json();
-      if (json.success && json.data) {
-        setAuditLogs(json.data);
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsLoadingAudit(false);
-    }
-  }, []);
+      return (json.data || []) as AuditLogEntry[];
+    },
+  });
 
-  useEffect(() => {
-    fetchStats();
-    // Auto-refrescar estadísticas cada 20 segundos
-    const timer = setInterval(fetchStats, 20000);
-    return () => clearInterval(timer);
-  }, [fetchStats]);
+  const stats = statsQuery.data ?? null;
+  const staffUsers = staffQuery.data?.users ?? [];
+  const staffWaiters = staffQuery.data?.waiters ?? [];
+  const adminPinConfigured =
+    adminPinConfiguredOverride ?? staffQuery.data?.adminPinConfigured ?? true;
+  const auditLogs = auditQuery.data ?? [];
 
-  useEffect(() => {
-    if (activeTab === "staff") fetchStaff();
-    if (activeTab === "audit") fetchAudit();
-  }, [activeTab, fetchStaff, fetchAudit]);
+  const fetchStats = () => {
+    void statsQuery.refetch();
+  };
+  const fetchStaff = () => {
+    void queryClient.invalidateQueries({ queryKey: ["owner-staff"] });
+  };
+  const fetchAudit = () => {
+    void auditQuery.refetch();
+  };
 
   // Handlers para Personal
   const handleCreateUser = async (e: React.FormEvent) => {
@@ -232,8 +219,8 @@ export function OwnerDashboardView() {
       setNewUserName("");
       setNewUserPass("");
       fetchStaff();
-    } catch (err: any) {
-      toast.error(err.message || "Error al crear usuario");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Error al crear usuario");
     } finally {
       setIsSubmitting(false);
     }
@@ -258,8 +245,8 @@ export function OwnerDashboardView() {
       toast.success(json.message);
       setShowChangePassModal(null);
       setNewPasswordVal("");
-    } catch (err: any) {
-      toast.error(err.message || "Error al actualizar contraseña");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Error al actualizar contraseña");
     } finally {
       setIsSubmitting(false);
     }
@@ -289,8 +276,8 @@ export function OwnerDashboardView() {
       setNewWaiterName("");
       setNewWaiterPin("");
       fetchStaff();
-    } catch (err: any) {
-      toast.error(err.message || "Error al registrar mesero");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Error al registrar mesero");
     } finally {
       setIsSubmitting(false);
     }
@@ -311,8 +298,8 @@ export function OwnerDashboardView() {
       if (!res.ok || !json.success) throw new Error(json.message);
       toast.success(json.message);
       fetchStaff();
-    } catch (err: any) {
-      toast.error(err.message || "Error al cambiar estado");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Error al cambiar estado");
     }
   };
 
@@ -336,10 +323,10 @@ export function OwnerDashboardView() {
       if (!res.ok || !json.success) throw new Error(json.message);
       toast.success(json.message);
       setShowEditPinModal(false);
-      setAdminPin(newPinVal);
+      setAdminPinConfiguredOverride(true);
       setNewPinVal("");
-    } catch (err: any) {
-      toast.error(err.message || "Error al actualizar PIN");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Error al actualizar PIN");
     } finally {
       setIsSubmitting(false);
     }
@@ -353,8 +340,8 @@ export function OwnerDashboardView() {
       if (!res.ok || !json.success) throw new Error(json.message);
       toast.success(json.message);
       fetchStaff();
-    } catch (err: any) {
-      toast.error(err.message || "Error al eliminar");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Error al eliminar");
     }
   };
 
@@ -439,11 +426,10 @@ export function OwnerDashboardView() {
         <button
           type="button"
           onClick={() => setActiveTab("live")}
-          className={`flex-1 py-2.5 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-2 transition-all ${
-            activeTab === "live"
-              ? "bg-amber-500 text-black shadow-lg shadow-amber-500/20"
-              : "text-gray-400 hover:text-white"
-          }`}
+          className={`flex-1 py-2.5 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-2 transition-all ${activeTab === "live"
+            ? "bg-amber-500 text-black shadow-lg shadow-amber-500/20"
+            : "text-gray-400 hover:text-white"
+            }`}
         >
           <TrendingUp className="w-4 h-4" />
           <span>Finanzas & En Vivo</span>
@@ -452,11 +438,10 @@ export function OwnerDashboardView() {
         <button
           type="button"
           onClick={() => setActiveTab("staff")}
-          className={`flex-1 py-2.5 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-2 transition-all ${
-            activeTab === "staff"
-              ? "bg-amber-500 text-black shadow-lg shadow-amber-500/20"
-              : "text-gray-400 hover:text-white"
-          }`}
+          className={`flex-1 py-2.5 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-2 transition-all ${activeTab === "staff"
+            ? "bg-amber-500 text-black shadow-lg shadow-amber-500/20"
+            : "text-gray-400 hover:text-white"
+            }`}
         >
           <Users className="w-4 h-4" />
           <span>Personal & Accesos</span>
@@ -465,11 +450,10 @@ export function OwnerDashboardView() {
         <button
           type="button"
           onClick={() => setActiveTab("audit")}
-          className={`flex-1 py-2.5 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-2 transition-all ${
-            activeTab === "audit"
-              ? "bg-amber-500 text-black shadow-lg shadow-amber-500/20"
-              : "text-gray-400 hover:text-white"
-          }`}
+          className={`flex-1 py-2.5 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-2 transition-all ${activeTab === "audit"
+            ? "bg-amber-500 text-black shadow-lg shadow-amber-500/20"
+            : "text-gray-400 hover:text-white"
+            }`}
         >
           <ShieldAlert className="w-4 h-4" />
           <span>Auditoría & Seguridad</span>
@@ -677,7 +661,7 @@ export function OwnerDashboardView() {
                       key={s.id}
                       className="bg-[#181b24] p-2.5 rounded-2xl border border-gray-800 flex justify-between items-center text-xs"
                     >
-                      <div className="space-y-0.5">
+                      <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex items-center gap-2">
                           <span className="font-mono font-black text-amber-400 text-xs">
                             {s.tableNumber}
@@ -686,13 +670,13 @@ export function OwnerDashboardView() {
                             {formatTime(s.closedAt)}
                           </span>
                         </div>
-                        <p className="text-[10px] text-gray-400">
+                        <p className="text-[10px] text-gray-400 truncate">
                           {s.cash > 0 && `💵 Ef: ${formatPrice(s.cash)} `}
                           {s.digital > 0 && `📱 Dig: ${formatPrice(s.digital)} `}
                           • Por: {s.closedBy}
                         </p>
                       </div>
-                      <span className="font-black text-white text-xs">
+                      <span className="font-black text-white text-xs whitespace-nowrap shrink-0 ml-2">
                         {formatPrice(s.total)}
                       </span>
                     </div>
@@ -726,18 +710,18 @@ export function OwnerDashboardView() {
                         key={e.id}
                         className="bg-[#181b24] p-2.5 rounded-2xl border border-gray-800 flex justify-between items-center text-xs"
                       >
-                        <div className="space-y-0.5">
-                          <div className="flex items-center gap-1.5">
-                            <span>{cat.icon}</span>
-                            <span className="font-bold text-gray-200 line-clamp-1 truncate">
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="shrink-0">{cat.icon}</span>
+                            <span className="font-bold text-gray-200 truncate">
                               {e.description}
                             </span>
                           </div>
-                          <p className="text-[10px] text-gray-400">
+                          <p className="text-[10px] text-gray-400 truncate">
                             {formatTime(e.date)} • {e.paymentMethod === "CASH" ? "💵 Efectivo" : "📱 Transferencia"} • Por: {e.responsible || "Caja"}
                           </p>
                         </div>
-                        <span className="font-black text-rose-400 text-xs whitespace-nowrap ml-2">
+                        <span className="font-black text-rose-400 text-xs whitespace-nowrap shrink-0 ml-2">
                           -{formatPrice(e.amount)}
                         </span>
                       </div>
@@ -773,12 +757,12 @@ export function OwnerDashboardView() {
 
             <div className="flex items-center gap-2 self-end sm:self-auto">
               <span className="px-3 py-1.5 rounded-xl bg-black/40 border border-amber-500/40 text-amber-300 font-mono font-black text-sm tracking-widest">
-                {adminPin}
+                {adminPinConfigured ? "••••" : "Sin PIN"}
               </span>
               <button
                 type="button"
                 onClick={() => {
-                  setNewPinVal(adminPin);
+                  setNewPinVal("");
                   setShowEditPinModal(true);
                 }}
                 className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-black text-xs transition-all shadow"
@@ -818,11 +802,10 @@ export function OwnerDashboardView() {
                   <div key={u.id} className="py-3 flex items-center justify-between gap-3 text-xs">
                     <div className="flex items-center gap-3">
                       <div
-                        className={`w-8 h-8 rounded-xl flex items-center justify-center font-black ${
-                          isSuper
-                            ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
-                            : "bg-gray-800 text-gray-300"
-                        }`}
+                        className={`w-8 h-8 rounded-xl flex items-center justify-center font-black ${isSuper
+                          ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
+                          : "bg-gray-800 text-gray-300"
+                          }`}
                       >
                         {isSuper ? <Crown className="w-4 h-4" /> : <Users className="w-4 h-4" />}
                       </div>
@@ -830,11 +813,10 @@ export function OwnerDashboardView() {
                         <div className="flex items-center gap-2">
                           <span className="font-bold text-white">{u.email}</span>
                           <span
-                            className={`text-[9px] font-black px-2 py-0.5 rounded-full uppercase ${
-                              isSuper
-                                ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
-                                : "bg-blue-500/20 text-blue-300 border border-blue-500/30"
-                            }`}
+                            className={`text-[9px] font-black px-2 py-0.5 rounded-full uppercase ${isSuper
+                              ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                              : "bg-blue-500/20 text-blue-300 border border-blue-500/30"
+                              }`}
                           >
                             {isSuper ? "Super Admin (Dueño)" : "Cajero / Operativo"}
                           </span>
@@ -898,27 +880,25 @@ export function OwnerDashboardView() {
               {staffWaiters.map((w) => (
                 <div
                   key={w.id}
-                  className={`p-3 rounded-2xl border flex items-center justify-between text-xs transition-all ${
-                    w.isActive
-                      ? "bg-[#181b24] border-gray-800"
-                      : "bg-[#14161f]/60 border-gray-800/50 opacity-60"
-                  }`}
+                  className={`p-3 rounded-2xl border flex items-center justify-between text-xs transition-all ${w.isActive
+                    ? "bg-[#181b24] border-gray-800"
+                    : "bg-[#14161f]/60 border-gray-800/50 opacity-60"
+                    }`}
                 >
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2">
                       <span className="font-bold text-white text-xs">{w.name}</span>
                       <span
-                        className={`text-[9px] font-black px-1.5 py-0.5 rounded-md ${
-                          w.isActive
-                            ? "bg-emerald-500/20 text-emerald-400"
-                            : "bg-gray-800 text-gray-500"
-                        }`}
+                        className={`text-[9px] font-black px-1.5 py-0.5 rounded-md ${w.isActive
+                          ? "bg-emerald-500/20 text-emerald-400"
+                          : "bg-gray-800 text-gray-500"
+                          }`}
                       >
                         {w.isActive ? "ACTIVO" : "INACTIVO"}
                       </span>
                     </div>
                     <span className="text-[10px] text-gray-400 font-mono">
-                      PIN: <strong className="text-amber-400 font-black">{w.pin}</strong>
+                      PIN: <strong className="text-amber-400 font-black">•••• (Cifrado)</strong>
                     </span>
                   </div>
 
@@ -926,11 +906,10 @@ export function OwnerDashboardView() {
                     <button
                       type="button"
                       onClick={() => handleToggleWaiter(w)}
-                      className={`p-1.5 rounded-lg text-[10px] font-bold ${
-                        w.isActive
-                          ? "bg-rose-950/40 text-rose-300 hover:bg-rose-900/60"
-                          : "bg-emerald-950/40 text-emerald-300 hover:bg-emerald-900/60"
-                      }`}
+                      className={`p-1.5 rounded-lg text-[10px] font-bold ${w.isActive
+                        ? "bg-rose-950/40 text-rose-300 hover:bg-rose-900/60"
+                        : "bg-emerald-950/40 text-emerald-300 hover:bg-emerald-900/60"
+                        }`}
                       title={w.isActive ? "Desactivar mesero" : "Activar mesero"}
                     >
                       {w.isActive ? <UserX className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
@@ -1052,7 +1031,7 @@ export function OwnerDashboardView() {
                   required
                   value={newUserPass}
                   onChange={(e) => setNewUserPass(e.target.value)}
-                  placeholder="Mínimo 4 caracteres"
+                  placeholder="Mínimo 8 caracteres"
                   className="w-full bg-[#101217] border border-gray-800 rounded-xl px-3 py-2 text-white outline-none focus:border-amber-500"
                 />
               </div>
@@ -1063,7 +1042,7 @@ export function OwnerDashboardView() {
                 </label>
                 <select
                   value={newUserRole}
-                  onChange={(e: any) => setNewUserRole(e.target.value)}
+                  onChange={(e) => setNewUserRole(e.target.value as "ADMIN" | "SUPER_ADMIN")}
                   className="w-full bg-[#101217] border border-gray-800 rounded-xl px-3 py-2 text-white outline-none focus:border-amber-500"
                 >
                   <option value="ADMIN">Cajero / Operativo (Caja & Mesas)</option>
@@ -1121,7 +1100,7 @@ export function OwnerDashboardView() {
                   required
                   value={newPasswordVal}
                   onChange={(e) => setNewPasswordVal(e.target.value)}
-                  placeholder="Mínimo 4 caracteres"
+                  placeholder="Mínimo 8 caracteres"
                   className="w-full bg-[#101217] border border-gray-800 rounded-xl px-3 py-2 text-white outline-none focus:border-amber-500"
                 />
               </div>

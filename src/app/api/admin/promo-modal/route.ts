@@ -1,10 +1,32 @@
 import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { promoModalSchema } from "@/lib/validations";
+import { getSessionUser } from "@/lib/auth";
+
+function serializePromo<
+  T extends {
+    regularPrice: { toString(): string } | number | null;
+    promoPrice: { toString(): string } | number | null;
+  }
+>(promo: T) {
+  return {
+    ...promo,
+    regularPrice: promo.regularPrice !== null ? Number(promo.regularPrice) : null,
+    promoPrice: promo.promoPrice !== null ? Number(promo.promoPrice) : null,
+  };
+}
 
 export async function GET() {
   try {
+    const authUser = await getSessionUser();
+    if (!authUser || (authUser.role !== "ADMIN" && authUser.role !== "SUPER_ADMIN")) {
+      return NextResponse.json(
+        { success: false, data: null, message: "No autorizado", error: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
     let promo = await prisma.promotionalModal.findFirst({
       orderBy: { updatedAt: "desc" },
     });
@@ -25,18 +47,18 @@ export async function GET() {
 
     return NextResponse.json({
       success: true,
-      data: promo,
+      data: serializePromo(promo),
       message: "Configuración del modal obtenida exitosamente",
       error: null,
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Error al obtener promo admin:", error);
     return NextResponse.json(
       {
         success: false,
         data: null,
         message: "Error al obtener promoción",
-        error: error.message,
+        error: "Fetch failed",
       },
       { status: 500 }
     );
@@ -45,7 +67,15 @@ export async function GET() {
 
 export async function PUT(request: Request) {
   try {
-    const body = await request.json();
+    const authUser = await getSessionUser();
+    if (!authUser || (authUser.role !== "ADMIN" && authUser.role !== "SUPER_ADMIN")) {
+      return NextResponse.json(
+        { success: false, data: null, message: "No autorizado", error: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
+    const body = await request.json().catch(() => null);
     const parsed = promoModalSchema.safeParse(body);
 
     if (!parsed.success) {
@@ -76,24 +106,24 @@ export async function PUT(request: Request) {
 
     revalidatePath("/");
     revalidatePath("/menu");
+    revalidateTag("public-menu", { expire: 0 });
 
     return NextResponse.json({
       success: true,
-      data: saved,
+      data: serializePromo(saved),
       message: "Promoción actualizada exitosamente",
       error: null,
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Error al actualizar promo admin:", error);
     return NextResponse.json(
       {
         success: false,
         data: null,
         message: "Error al actualizar promoción",
-        error: error.message,
+        error: "Update failed",
       },
       { status: 500 }
     );
   }
 }
-

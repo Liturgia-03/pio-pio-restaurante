@@ -4,7 +4,6 @@ import React, { useState } from "react";
 import { useBodyScrollLock } from "@/lib/use-body-scroll-lock";
 import {
   ShieldAlert,
-  Lock,
   X,
   Loader2,
   KeyRound,
@@ -19,17 +18,17 @@ import { toast } from "sonner";
 interface AdminAuthModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSuccess: (data?: any) => void;
+  onSuccess: (data?: unknown) => void;
   title: string;
   description: string;
   actionType:
-    | "REACTIVATE_SESSION"
-    | "EDIT_PAYMENT_METHOD"
-    | "CANCEL_SESSION"
-    | "DELETE_SESSION"
-    | "REOPEN_SHIFT"
-    | "CLEAR_HISTORY";
-  payload: Record<string, any>;
+  | "REACTIVATE_SESSION"
+  | "EDIT_PAYMENT_METHOD"
+  | "CANCEL_SESSION"
+  | "DELETE_SESSION"
+  | "REOPEN_SHIFT"
+  | "CLEAR_HISTORY";
+  payload: Record<string, unknown>;
   confirmButtonText?: string;
   confirmButtonColor?: "amber" | "rose" | "emerald" | "blue";
   detailsBadge?: string;
@@ -104,9 +103,13 @@ export function AdminAuthModal({
       toast.success(json.message || "Acción autorizada y registrada con éxito");
       onSuccess(json.data);
       onClose();
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("Error en autorización:", error);
-      toast.error(error.message || "Credenciales incorrectas o error en el servidor");
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Credenciales incorrectas o error en el servidor"
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -182,7 +185,6 @@ export function AdminAuthModal({
                 <KeyRound className="w-3.5 h-3.5 text-amber-400" />
                 <span>PIN (4 dígitos) o Contraseña de Admin <strong className="text-rose-400">*</strong></span>
               </span>
-              <span className="text-[10px] text-gray-500 font-mono">PIN Inicial: 1234</span>
             </label>
 
             <div className="relative">

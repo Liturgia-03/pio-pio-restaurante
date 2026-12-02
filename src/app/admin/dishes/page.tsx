@@ -22,6 +22,7 @@ import {
   Layers,
 } from "lucide-react";
 import { formatPrice } from "@/lib/formatters";
+import { SmartImage } from "@/components/common/SmartImage";
 import { DishItem } from "@/types";
 import { toast } from "sonner";
 
@@ -106,7 +107,7 @@ export default function AdminDishesPage() {
   const categoryOptions = useMemo(() => {
     return [
       { id: "ALL", name: "Todas las Categorías" },
-      ...categories.map((c: any) => ({ id: c.id, name: c.name })),
+      ...categories.map((c: { id: string; name: string }) => ({ id: c.id, name: c.name })),
     ];
   }, [categories]);
 
@@ -244,7 +245,7 @@ export default function AdminDishesPage() {
 
     // Mapa rápido de nombres de categoría por ID
     const categoryNameMap = new Map<string, string>();
-    categories.forEach((c: any) => {
+    categories.forEach((c: { id?: string; name?: string }) => {
       if (c?.id && c?.name) categoryNameMap.set(c.id, c.name.toLowerCase());
     });
 
@@ -382,11 +383,10 @@ export default function AdminDishesPage() {
         <button
           type="button"
           onClick={() => setStatusFilter("ALL")}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all duration-200 active:scale-95 ${
-            statusFilter === "ALL"
-              ? "bg-gray-800 text-white shadow-sm border border-gray-700"
-              : "text-gray-400 hover:text-white"
-          }`}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all duration-200 active:scale-95 ${statusFilter === "ALL"
+            ? "bg-gray-800 text-white shadow-sm border border-gray-700"
+            : "text-gray-400 hover:text-white"
+            }`}
         >
           <Layers className="w-3.5 h-3.5" />
           <span>Todos</span>
@@ -398,11 +398,10 @@ export default function AdminDishesPage() {
         <button
           type="button"
           onClick={() => setStatusFilter("AVAILABLE")}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all duration-200 active:scale-95 ${
-            statusFilter === "AVAILABLE"
-              ? "bg-emerald-600/30 text-emerald-300 shadow-sm border border-emerald-500/40"
-              : "text-gray-400 hover:text-emerald-400"
-          }`}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all duration-200 active:scale-95 ${statusFilter === "AVAILABLE"
+            ? "bg-emerald-600/30 text-emerald-300 shadow-sm border border-emerald-500/40"
+            : "text-gray-400 hover:text-emerald-400"
+            }`}
         >
           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
           <span>Disponibles</span>
@@ -414,11 +413,10 @@ export default function AdminDishesPage() {
         <button
           type="button"
           onClick={() => setStatusFilter("OUT_OF_STOCK")}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all duration-200 active:scale-95 ${
-            statusFilter === "OUT_OF_STOCK"
-              ? "bg-red-600/30 text-red-300 shadow-sm border border-red-500/40"
-              : "text-gray-400 hover:text-red-400"
-          }`}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all duration-200 active:scale-95 ${statusFilter === "OUT_OF_STOCK"
+            ? "bg-red-600/30 text-red-300 shadow-sm border border-red-500/40"
+            : "text-gray-400 hover:text-red-400"
+            }`}
         >
           <XCircle className="w-3.5 h-3.5 text-red-400" />
           <span>Agotados</span>
@@ -430,11 +428,10 @@ export default function AdminDishesPage() {
         <button
           type="button"
           onClick={() => setStatusFilter("PROMOS")}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all duration-200 active:scale-95 ${
-            statusFilter === "PROMOS"
-              ? "bg-gradient-to-r from-orange-500/30 to-red-500/30 text-orange-300 shadow-sm border border-orange-500/50"
-              : "text-gray-400 hover:text-orange-400"
-          }`}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all duration-200 active:scale-95 ${statusFilter === "PROMOS"
+            ? "bg-gradient-to-r from-orange-500/30 to-red-500/30 text-orange-300 shadow-sm border border-orange-500/50"
+            : "text-gray-400 hover:text-orange-400"
+            }`}
         >
           <Flame className="w-3.5 h-3.5 text-orange-400 fill-orange-400" />
           <span>Promos & Distintivos</span>
@@ -458,11 +455,10 @@ export default function AdminDishesPage() {
                 chipButtonRefs.current[cat.id] = el;
               }}
               onClick={() => handleSelectCategory(cat.id)}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all duration-200 active:scale-95 flex items-center gap-1.5 ${
-                isSelected
-                  ? "bg-orange-500 text-white shadow-md shadow-orange-500/25 border border-orange-400"
-                  : "bg-[#181b20] text-gray-400 hover:text-white border border-gray-800"
-              }`}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all duration-200 active:scale-95 flex items-center gap-1.5 ${isSelected
+                ? "bg-orange-500 text-white shadow-md shadow-orange-500/25 border border-orange-400"
+                : "bg-[#181b20] text-gray-400 hover:text-white border border-gray-800"
+                }`}
             >
               <span>{cat.name}</span>
               {cat.id === "ALL" && (
@@ -480,11 +476,10 @@ export default function AdminDishesPage() {
           onClick={handlePrevCategory}
           disabled={!prevCategory}
           aria-label="Categoría anterior"
-          className={`inline-flex items-center gap-1.5 py-1.5 px-3 rounded-xl text-xs font-bold border transition-all active:scale-95 ${
-            prevCategory
-              ? "bg-gray-900 hover:bg-gray-800 text-amber-400 border-gray-800"
-              : "opacity-40 cursor-not-allowed bg-transparent text-gray-600 border-transparent"
-          }`}
+          className={`inline-flex items-center gap-1.5 py-1.5 px-3 rounded-xl text-xs font-bold border transition-all active:scale-95 ${prevCategory
+            ? "bg-gray-900 hover:bg-gray-800 text-amber-400 border-gray-800"
+            : "opacity-40 cursor-not-allowed bg-transparent text-gray-600 border-transparent"
+            }`}
         >
           <ChevronLeft className="w-3.5 h-3.5" />
           <span className="hidden sm:inline">Anterior:</span>
@@ -505,11 +500,10 @@ export default function AdminDishesPage() {
           onClick={handleNextCategory}
           disabled={!nextCategory}
           aria-label="Categoría siguiente"
-          className={`inline-flex items-center gap-1.5 py-1.5 px-3 rounded-xl text-xs font-bold border transition-all active:scale-95 ${
-            nextCategory
-              ? "bg-gray-900 hover:bg-gray-800 text-amber-400 border-gray-800"
-              : "opacity-40 cursor-not-allowed bg-transparent text-gray-600 border-transparent"
-          }`}
+          className={`inline-flex items-center gap-1.5 py-1.5 px-3 rounded-xl text-xs font-bold border transition-all active:scale-95 ${nextCategory
+            ? "bg-gray-900 hover:bg-gray-800 text-amber-400 border-gray-800"
+            : "opacity-40 cursor-not-allowed bg-transparent text-gray-600 border-transparent"
+            }`}
         >
           <span className="truncate max-w-[100px]">{nextCategory ? nextCategory.name : "Fin"}</span>
           <span className="hidden sm:inline">:Siguiente</span>
@@ -552,13 +546,12 @@ export default function AdminDishesPage() {
             transform: isDragging ? `translateX(${dragOffset}px)` : undefined,
             transition: isDragging ? "none" : "transform 0.25s ease-out",
           }}
-          className={`grid grid-cols-1 gap-3 touch-pan-y ${
-            slideDirection === "next"
-              ? "animate-in fade-in slide-in-from-right-8 duration-300"
-              : slideDirection === "prev"
+          className={`grid grid-cols-1 gap-3 touch-pan-y ${slideDirection === "next"
+            ? "animate-in fade-in slide-in-from-right-8 duration-300"
+            : slideDirection === "prev"
               ? "animate-in fade-in slide-in-from-left-8 duration-300"
               : ""
-          }`}
+            }`}
         >
           {filteredDishes.map((dish) => {
             const hasDiscount =
@@ -569,18 +562,18 @@ export default function AdminDishesPage() {
             return (
               <div
                 key={dish.id}
-                className={`p-3.5 bg-[#181b20] border rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 transition-all duration-300 ease-out hover:border-gray-700/80 hover:shadow-md ${
-                  dish.isAvailable ? "border-gray-800" : "border-red-950/40 bg-[#14161a]"
-                }`}
+                className={`p-3.5 bg-[#181b20] border rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 transition-all duration-300 ease-out hover:border-gray-700/80 hover:shadow-md ${dish.isAvailable ? "border-gray-800" : "border-red-950/40 bg-[#14161a]"
+                  }`}
               >
                 <div className="flex items-center gap-3 min-w-0 w-full sm:w-auto">
                   <div className="relative w-14 h-14 rounded-xl overflow-hidden flex-shrink-0 border border-gray-800">
-                    <img
+                    <SmartImage
                       src={dish.imageUrl}
                       alt={dish.name}
-                      className={`w-full h-full object-cover transition-opacity duration-300 ${
-                        !dish.isAvailable ? "grayscale opacity-60" : ""
-                      }`}
+                      fill
+                      sizes="56px"
+                      className={`object-cover transition-opacity duration-300 ${!dish.isAvailable ? "grayscale opacity-60" : ""
+                        }`}
                     />
                     {!dish.isAvailable && (
                       <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
@@ -644,14 +637,12 @@ export default function AdminDishesPage() {
                           isAvailable: !dish.isAvailable,
                         })
                       }
-                      className={`relative inline-flex h-7 w-12 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-300 ease-out focus:outline-none ${
-                        dish.isAvailable ? "bg-emerald-600" : "bg-gray-700"
-                      }`}
+                      className={`relative inline-flex h-7 w-12 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-300 ease-out focus:outline-none ${dish.isAvailable ? "bg-emerald-600" : "bg-gray-700"
+                        }`}
                     >
                       <span
-                        className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-md ring-0 transition-transform duration-300 ease-out ${
-                          dish.isAvailable ? "translate-x-5" : "translate-x-0"
-                        }`}
+                        className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-md ring-0 transition-transform duration-300 ease-out ${dish.isAvailable ? "translate-x-5" : "translate-x-0"
+                          }`}
                       />
                     </button>
                   </div>

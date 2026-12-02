@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import { DishItem, Portion } from "@/types";
 import { toast } from "sonner";
 
@@ -73,33 +73,43 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [activeTableNumber, setActiveTableNumber] = useState<string | null>(null);
   const [customerSession, setCustomerSession] = useState<CustomerTableSession | null>(null);
+  const hasHydratedCartRef = useRef(false);
 
-  // Cargar carrito y mesa desde localStorage/sessionStorage en cliente
+  // Cargar carrito y mesa desde localStorage/sessionStorage en cliente sin disparar renders síncronos en el efecto
   useEffect(() => {
-    try {
-      const savedCart = localStorage.getItem("piopio_cart");
-      if (savedCart) {
-        setItems(JSON.parse(savedCart));
-      }
+    const timer = setTimeout(() => {
+      try {
+        const savedCart = localStorage.getItem("piopio_cart");
+        if (savedCart) {
+          const parsedCart = JSON.parse(savedCart);
+          if (Array.isArray(parsedCart)) {
+            setItems(parsedCart);
+          }
+        }
 
-      const savedMesa =
-        sessionStorage.getItem("piopio_mesa") || localStorage.getItem("piopio_mesa");
-      if (savedMesa) {
-        const parsed = parseInt(savedMesa.replace(/\D/g, "") || "0", 10);
-        if (parsed > 0) setActiveTableNumber(String(parsed));
-      }
+        const savedMesa =
+          sessionStorage.getItem("piopio_mesa") || localStorage.getItem("piopio_mesa");
+        if (savedMesa) {
+          const parsed = parseInt(savedMesa.replace(/\D/g, "") || "0", 10);
+          if (parsed > 0) setActiveTableNumber(String(parsed));
+        }
 
-      const savedSession = localStorage.getItem("piopio_customer_session");
-      if (savedSession) {
-        setCustomerSession(JSON.parse(savedSession));
+        const savedSession = localStorage.getItem("piopio_customer_session");
+        if (savedSession) {
+          setCustomerSession(JSON.parse(savedSession));
+        }
+      } catch (e) {
+        console.error(e);
+      } finally {
+        hasHydratedCartRef.current = true;
       }
-    } catch (e) {
-      console.error(e);
-    }
+    }, 0);
+    return () => clearTimeout(timer);
   }, []);
 
-  // Guardar carrito en localStorage
+  // Guardar carrito en localStorage solo después de completar la hidratación inicial (FRONT-01)
   useEffect(() => {
+    if (!hasHydratedCartRef.current) return;
     try {
       localStorage.setItem("piopio_cart", JSON.stringify(items));
     } catch (e) {
@@ -153,19 +163,21 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   // Polling inteligente con detección de visibilidad activa (ahorra cuota y suspende en reposo)
   useEffect(() => {
     if (!activeTableNumber) return;
-    refreshTableSession();
+    const initTimer = setTimeout(() => {
+      void refreshTableSession();
+    }, 0);
 
     // Solo consulta si la pestaña está activa y visible en pantalla
     const interval = setInterval(() => {
       if (typeof document !== "undefined" && document.visibilityState === "visible") {
-        refreshTableSession();
+        void refreshTableSession();
       }
     }, 5000);
 
     // Refresco instantáneo al desbloquear el teléfono o volver a la pestaña
     const handleResume = () => {
       if (typeof document !== "undefined" && document.visibilityState === "visible") {
-        refreshTableSession();
+        void refreshTableSession();
       }
     };
 
@@ -175,6 +187,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     }
 
     return () => {
+      clearTimeout(initTimer);
       clearInterval(interval);
       if (typeof document !== "undefined") {
         document.removeEventListener("visibilitychange", handleResume);

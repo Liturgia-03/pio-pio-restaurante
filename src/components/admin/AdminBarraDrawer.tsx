@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState } from "react";
 import { usePathname } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Zap } from "lucide-react";
 import { AdminBarraView } from "@/components/admin/AdminBarraView";
 
@@ -9,24 +10,25 @@ export function AdminBarraDrawer() {
   const pathname = usePathname();
   const [isOpen, setIsOpen] = useState<boolean>(false);
   const [hasBeenOpened, setHasBeenOpened] = useState<boolean>(false);
-  const [pendingOrdersCount, setPendingOrdersCount] = useState<number>(0);
 
   // Consultar pedidos activos para el contador del badge en la franja
-  const fetchBarraCount = useCallback(async () => {
-    try {
-      const res = await fetch("/api/admin/barra");
-      const json = await res.json();
-      if (json.success && json.data?.activeOrders) {
-        setPendingOrdersCount(json.data.activeOrders.length);
+  const { data: pendingOrdersCount = 0 } = useQuery<number>({
+    queryKey: ["barra-drawer-count"],
+    enabled: pathname !== "/admin/barra",
+    queryFn: async () => {
+      try {
+        const res = await fetch("/api/admin/barra");
+        const json = await res.json();
+        return json.success && Array.isArray(json.data?.activeOrders)
+          ? json.data.activeOrders.length
+          : 0;
+      } catch {
+        return 0;
       }
-    } catch {}
-  }, []);
-
-  useEffect(() => {
-    fetchBarraCount();
-    const interval = setInterval(fetchBarraCount, 12000);
-    return () => clearInterval(interval);
-  }, [fetchBarraCount]);
+    },
+    refetchInterval: 12000,
+    refetchIntervalInBackground: false,
+  });
 
   const handleToggle = () => {
     setIsOpen((prev) => {
@@ -51,24 +53,22 @@ export function AdminBarraDrawer() {
       {/* 1. FRANJA VERTICAL FIJA Y PANEL DESPLEGABLE (EXCLUSIVO ESCRITORIO MD+)    */}
       {/* ========================================================================= */}
       <div
-        className={`hidden md:flex fixed left-64 top-0 bottom-0 z-40 items-stretch select-none pointer-events-none transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-          isOpen ? "pointer-events-auto" : ""
-        }`}
+        className={`hidden md:flex fixed left-64 top-0 bottom-0 z-40 items-stretch select-none pointer-events-none transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${isOpen ? "pointer-events-auto" : ""
+          }`}
       >
         {/* ======================================================================= */}
         {/* PANEL DESPLEGADO HACIA LA DERECHA (DESLIZAMIENTO FLUIDO Y DINÁMICO)     */}
         {/* ======================================================================= */}
         <div
           onClick={(e) => e.stopPropagation()}
-          className={`pointer-events-auto h-full bg-[#101217] border-r border-gray-800/80 flex shadow-2xl transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] overflow-hidden ${
-            isOpen
-              ? "w-[960px] max-w-[calc(100vw-54px)] opacity-100 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.9)]"
-              : "w-0 opacity-0 pointer-events-none"
-          }`}
+          className={`pointer-events-auto h-full bg-[#101217] border-r border-gray-800/80 flex shadow-2xl transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] overflow-hidden ${isOpen
+            ? "w-[960px] max-w-[calc(100vw-308px)] opacity-100 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.9)]"
+            : "w-0 opacity-0 pointer-events-none"
+            }`}
         >
           {/* Contenedor interno con ancho fijo para evitar reflows bruscos durante la animación */}
           {(isOpen || hasBeenOpened) && (
-            <div className="w-[960px] max-w-[calc(100vw-54px)] h-full shrink-0 flex flex-col">
+            <div className="w-[960px] max-w-[calc(100vw-308px)] h-full shrink-0 flex flex-col">
               <AdminBarraView isDrawer onClose={handleClose} />
             </div>
           )}
@@ -102,9 +102,8 @@ export function AdminBarraDrawer() {
           {/* Botón Central Circular con Flecha Rotativa Fluida */}
           <div className="w-9 h-9 rounded-full bg-black text-[#f97316] border-2 border-[#ea580c] flex items-center justify-center font-black text-sm shadow-xl group-hover:scale-110 transition-all duration-300">
             <ChevronRight
-              className={`w-5 h-5 stroke-[3] transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                isOpen ? "rotate-180" : "rotate-0"
-              }`}
+              className={`w-5 h-5 stroke-[3] transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${isOpen ? "rotate-180" : "rotate-0"
+                }`}
             />
           </div>
 
@@ -131,9 +130,8 @@ export function AdminBarraDrawer() {
           e.stopPropagation();
           handleClose();
         }}
-        className={`hidden md:block fixed inset-0 bg-black/55 backdrop-blur-[2px] z-30 transition-opacity duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-          isOpen ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
-        }`}
+        className={`hidden md:block fixed inset-0 bg-black/55 backdrop-blur-[2px] z-30 transition-opacity duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${isOpen ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
+          }`}
       />
     </>
   );

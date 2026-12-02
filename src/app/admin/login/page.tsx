@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Lock, User, ArrowRight, Loader2, Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
+import { SmartImage } from "@/components/common/SmartImage";
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -48,10 +49,12 @@ export default function AdminLoginPage() {
 
       if (userRole === "SUPER_ADMIN") {
         toast.success("👑 ¡Bienvenido, Super Admin!");
-        window.location.href = "/admin/owner";
+        router.replace("/admin/owner");
+        router.refresh();
       } else {
         toast.success("¡Bienvenido al panel de Pío Pío!");
-        window.location.href = "/admin/dashboard";
+        router.replace("/admin/dashboard");
+        router.refresh();
       }
     } catch {
       toast.error("Error de conexión al iniciar sesión");
@@ -68,10 +71,13 @@ export default function AdminLoginPage() {
         {/* Header con Logo Pío Pío */}
         <div className="text-center space-y-2 mb-6">
           <div className="relative w-20 h-20 rounded-full mx-auto overflow-hidden border-2 border-amber-400 shadow-xl shadow-amber-500/20 bg-amber-950 animate-logo-glow">
-            <img
+            <SmartImage
               src="/logo-pio-pio.png"
               alt="Pío Pío Asadero y Restaurante"
+              width={80}
+              height={80}
               className="w-full h-full object-cover"
+              priority
             />
           </div>
           <h1 className="text-xl font-black text-white">Panel Administrativo</h1>

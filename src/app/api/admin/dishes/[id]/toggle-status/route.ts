@@ -1,16 +1,25 @@
 import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { requireAdminUser } from "@/lib/auth";
 
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { id } = await params;
-    const body = await request.json();
+    const adminUser = await requireAdminUser();
+    if (!adminUser) {
+      return NextResponse.json(
+        { success: false, data: null, message: "No autorizado", error: "Unauthorized" },
+        { status: 401 }
+      );
+    }
 
-    if (typeof body.isAvailable !== "boolean") {
+    const { id } = await params;
+    const body = await request.json().catch(() => null);
+
+    if (!body || typeof body.isAvailable !== "boolean") {
       return NextResponse.json(
         {
           success: false,
@@ -30,6 +39,7 @@ export async function PATCH(
     // Invalidar caché de Next.js para que el menú público refleje el cambio de disponibilidad de inmediato
     revalidatePath("/");
     revalidatePath("/menu");
+    revalidateTag("public-menu", { expire: 0 });
 
     return NextResponse.json({
       success: true,
@@ -42,14 +52,14 @@ export async function PATCH(
       message: `Plato marcado como ${updatedDish.isAvailable ? "Disponible" : "Agotado"}`,
       error: null,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error al actualizar disponibilidad del plato:", error);
     return NextResponse.json(
       {
         success: false,
         data: null,
         message: "Error al actualizar disponibilidad",
-        error: error.message,
+        error: "Internal error",
       },
       { status: 500 }
     );

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { QueryProvider } from "@/components/providers/QueryProvider";
+import { ServiceWorkerRegister } from "@/components/common/ServiceWorkerRegister";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -52,6 +53,7 @@ export default function RootLayout({
         className="min-h-full flex flex-col bg-[#0f1115] text-[#f3f4f6]"
         suppressHydrationWarning
       >
+        <ServiceWorkerRegister />
         <QueryProvider>{children}</QueryProvider>
       </body>
     </html>

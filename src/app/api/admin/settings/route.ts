@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import prisma from "@/lib/prisma";
-import * as bcrypt from "bcrypt";
+import { comparePassword, getSessionUser, hashPassword, hashPin } from "@/lib/auth";
+import { adminSettingsUpdateSchema } from "@/lib/validations";
 
 const defaultHeaderImages = [
   "https://images.unsplash.com/photo-1598103442097-8b74394b95c6?q=80&w=1200&auto=format&fit=crop",
@@ -15,12 +16,20 @@ function parseImages(raw: string | null | undefined): string[] {
   try {
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-  } catch {}
+  } catch { }
   return defaultHeaderImages;
 }
 
 export async function GET() {
   try {
+    const session = await getSessionUser();
+    if (!session || (session.role !== "ADMIN" && session.role !== "SUPER_ADMIN")) {
+      return NextResponse.json(
+        { success: false, data: null, message: "No autorizado" },
+        { status: 401 }
+      );
+    }
+
     let settings = await prisma.restaurantSettings.findUnique({
       where: { id: "default" },
     });
@@ -43,8 +52,8 @@ export async function GET() {
       });
     }
 
-    const adminUser = await prisma.user.findFirst({
-      where: { role: "ADMIN" },
+    const currentUser = await prisma.user.findUnique({
+      where: { id: session.userId },
       select: { email: true, name: true },
     });
 
@@ -68,13 +77,14 @@ export async function GET() {
         headerImages,
         headerTagline: settings.headerTagline || "Asadero & Restaurante Tradicional",
         headerDescription: settings.headerDescription || "El auténtico sabor a la brasa, broaster y platos típicos",
-        adminUsername: adminUser?.name || adminUser?.email || "Piopio123",
-        adminPin: settings.adminPin || "1234",
+        adminUsername: currentUser?.name || currentUser?.email || "",
+        adminPinConfigured: Boolean(settings.adminPin),
       },
     });
-  } catch (error: any) {
+  } catch (error) {
+    console.error("Error al leer ajustes:", error);
     return NextResponse.json(
-      { success: false, data: null, message: "Error al leer ajustes", error: error.message },
+      { success: false, data: null, message: "Error al leer ajustes" },
       { status: 500 }
     );
   }
@@ -82,25 +92,145 @@ export async function GET() {
 
 export async function PUT(request: Request) {
   try {
-    const body = await request.json();
+    const session = await getSessionUser();
+    if (!session || (session.role !== "ADMIN" && session.role !== "SUPER_ADMIN")) {
+      return NextResponse.json(
+        { success: false, data: null, message: "No autorizado" },
+        { status: 401 }
+      );
+    }
+
+    const rawBody = await request.json().catch(() => null);
+    if (!rawBody) {
+      return NextResponse.json(
+        { success: false, data: null, message: "Cuerpo JSON inválido" },
+        { status: 400 }
+      );
+    }
+
+    const parsedBody = adminSettingsUpdateSchema.safeParse(rawBody);
+    if (!parsedBody.success) {
+      return NextResponse.json(
+        {
+          success: false,
+          data: null,
+          message: parsedBody.error.issues[0]?.message || "Datos de configuración inválidos",
+        },
+        { status: 400 }
+      );
+    }
+    const body = parsedBody.data;
 
     const headerImagesStr = Array.isArray(body.headerImages)
       ? JSON.stringify(body.headerImages)
       : typeof body.headerImages === "string"
-      ? body.headerImages
-      : undefined;
+        ? body.headerImages
+        : undefined;
 
-    // 1. Actualización de ajustes del restaurante en Base de Datos
+    // Validar y cifrar adminPin si fue enviado explícitamente (y no está vacío)
+    let hashedAdminPin: string | undefined;
+    if (body.adminPin !== undefined && String(body.adminPin).trim() !== "") {
+      const cleanPin = String(body.adminPin).trim();
+      if (!/^\d{4}$/.test(cleanPin)) {
+        return NextResponse.json(
+          { success: false, message: "El PIN de autorización rápida debe ser numérico de 4 dígitos" },
+          { status: 400 }
+        );
+      }
+      hashedAdminPin = await hashPin(cleanPin);
+    }
+
+    // 2. Validar primero cambio de credenciales antes de aplicar cambios en settings
+    const newUsername = String(body.adminUsername || body.username || "").trim();
+    const newPassword = String(body.newPassword || "").trim();
+    const currentPassword = String(body.currentPassword || "");
+
+    const currentUser = await prisma.user.findUnique({
+      where: { id: session.userId },
+    });
+
+    const isChangingUsername = Boolean(
+      currentUser && newUsername && newUsername !== currentUser.name && newUsername !== currentUser.email
+    );
+    const isChangingPassword = Boolean(newPassword);
+    const isChangingAdminPin = Boolean(hashedAdminPin);
+
+    if (isChangingAdminPin && session.role !== "SUPER_ADMIN") {
+      return NextResponse.json(
+        { success: false, message: "Solo el Super Admin puede modificar el PIN de autorización rápida" },
+        { status: 403 }
+      );
+    }
+
+    if (isChangingPassword || (isChangingUsername && session.role !== "SUPER_ADMIN")) {
+      if (!currentUser) {
+        return NextResponse.json(
+          { success: false, message: "Usuario en sesión no encontrado" },
+          { status: 404 }
+        );
+      }
+
+      if (!currentPassword) {
+        return NextResponse.json(
+          { success: false, message: "Debes ingresar tu contraseña actual para modificar credenciales" },
+          { status: 400 }
+        );
+      }
+
+      const isValidCurrent = await comparePassword(currentPassword, currentUser.passwordHash);
+      if (!isValidCurrent) {
+        return NextResponse.json(
+          { success: false, message: "La contraseña actual es incorrecta" },
+          { status: 400 }
+        );
+      }
+    }
+
+    if (isChangingUsername) {
+      if (newUsername.length < 3) {
+        return NextResponse.json(
+          { success: false, message: "El nombre de usuario debe tener al menos 3 caracteres" },
+          { status: 400 }
+        );
+      }
+      if (currentUser) {
+        const duplicateUser = await prisma.user.findFirst({
+          where: {
+            email: { equals: newUsername, mode: "insensitive" },
+            id: { not: currentUser.id },
+          },
+          select: { id: true },
+        });
+        if (duplicateUser) {
+          return NextResponse.json(
+            { success: false, message: "Ese nombre de usuario ya está en uso por otra cuenta" },
+            { status: 400 }
+          );
+        }
+      }
+    }
+
+    if (isChangingPassword && newPassword.length < 8) {
+      return NextResponse.json(
+        { success: false, message: "La nueva contraseña debe tener al menos 8 caracteres" },
+        { status: 400 }
+      );
+    }
+
+    // 1. Actualización condicional de ajustes del restaurante en Base de Datos (sin sobrescribir campos omitidos)
     const updatedSettings = await prisma.restaurantSettings.upsert({
       where: { id: "default" },
       update: {
-        name: body.restaurantName || "Pío Pío - Asadero y Restaurante",
-        whatsapp: body.whatsappNumber || "573001234567",
-        phone: body.phone || body.whatsappNumber || "573001234567",
-        address: body.address || "",
-        schedule: body.openingHours || "",
-        wifiSsid: body.wifiSsid || "",
-        wifiPassword: body.wifiPassword || "",
+        ...(body.restaurantName !== undefined ? { name: body.restaurantName || "Pío Pío - Asadero y Restaurante" } : {}),
+        ...(body.whatsappNumber !== undefined ? { whatsapp: body.whatsappNumber || "573001234567" } : {}),
+        ...(body.phone !== undefined || body.whatsappNumber !== undefined
+          ? { phone: body.phone || body.whatsappNumber || "573001234567" }
+          : {}),
+        ...(body.address !== undefined ? { address: body.address } : {}),
+        ...(body.openingHours !== undefined ? { schedule: body.openingHours } : {}),
+        ...(body.wifiSsid !== undefined ? { wifiSsid: body.wifiSsid } : {}),
+        ...(body.wifiPassword !== undefined ? { wifiPassword: body.wifiPassword } : {}),
+        ...(body.totalTables !== undefined ? { totalTables: body.totalTables } : {}),
         ...(body.logoUrl !== undefined ? { logoUrl: body.logoUrl } : {}),
         ...(body.facebookUrl !== undefined ? { facebookUrl: body.facebookUrl } : {}),
         ...(body.instagramUrl !== undefined ? { instagramUrl: body.instagramUrl } : {}),
@@ -108,7 +238,7 @@ export async function PUT(request: Request) {
         ...(headerImagesStr !== undefined ? { headerImages: headerImagesStr } : {}),
         ...(body.headerTagline !== undefined ? { headerTagline: body.headerTagline } : {}),
         ...(body.headerDescription !== undefined ? { headerDescription: body.headerDescription } : {}),
-        ...(body.adminPin !== undefined ? { adminPin: String(body.adminPin).trim() || "1234" } : {}),
+        ...(hashedAdminPin ? { adminPin: hashedAdminPin } : {}),
       },
       create: {
         id: "default",
@@ -123,61 +253,35 @@ export async function PUT(request: Request) {
         facebookUrl: body.facebookUrl || "",
         instagramUrl: body.instagramUrl || "",
         websiteUrl: body.websiteUrl || "",
-        totalTables: body.totalTables ? parseInt(String(body.totalTables), 10) : undefined,
+        totalTables: body.totalTables,
         headerImages: headerImagesStr || JSON.stringify(defaultHeaderImages),
         headerTagline: body.headerTagline || "Asadero & Restaurante Tradicional",
         headerDescription: body.headerDescription || "El auténtico sabor a la brasa, broaster y platos típicos",
+        ...(hashedAdminPin ? { adminPin: hashedAdminPin } : {}),
       },
     });
 
-    // 2. Si el usuario solicitó cambio de credenciales de administración (Usuario o Contraseña)
-    const newUsername = (body.adminUsername || body.username || "").trim();
-    const newPassword = (body.newPassword || "").trim();
-
-    if (newUsername || newPassword) {
-      const adminUser = await prisma.user.findFirst({
-        where: { role: "ADMIN" },
-      });
-
-      if (!adminUser) {
-        return NextResponse.json(
-          { success: false, message: "Usuario administrador no encontrado" },
-          { status: 404 }
-        );
-      }
-
-      if (newPassword) {
-        if (body.currentPassword) {
-          const isValid = await bcrypt.compare(body.currentPassword, adminUser.passwordHash);
-          if (!isValid) {
-            return NextResponse.json(
-              { success: false, message: "La contraseña actual es incorrecta" },
-              { status: 400 }
-            );
-          }
-        }
-      }
-
-      const userUpdateData: any = {};
-      if (newUsername && newUsername.length >= 2) {
+    if (currentUser && (isChangingUsername || isChangingPassword)) {
+      const userUpdateData: { email?: string; name?: string; passwordHash?: string } = {};
+      if (isChangingUsername && newUsername.length >= 3) {
         userUpdateData.email = newUsername;
         userUpdateData.name = newUsername;
       }
-      if (newPassword && newPassword.length >= 4) {
-        userUpdateData.passwordHash = await bcrypt.hash(newPassword, 10);
+      if (isChangingPassword) {
+        userUpdateData.passwordHash = await hashPassword(newPassword);
       }
 
       if (Object.keys(userUpdateData).length > 0) {
         await prisma.user.update({
-          where: { id: adminUser.id },
+          where: { id: currentUser.id },
           data: userUpdateData,
         });
       }
     }
 
-    // Invalidar caché de Next.js para que el menú público refleje cambios al instante
     revalidatePath("/");
     revalidatePath("/menu");
+    revalidateTag("public-menu", { expire: 0 });
 
     return NextResponse.json({
       success: true,
@@ -192,12 +296,14 @@ export async function PUT(request: Request) {
         headerImages: parseImages(updatedSettings.headerImages),
         headerTagline: updatedSettings.headerTagline || "Asadero & Restaurante Tradicional",
         headerDescription: updatedSettings.headerDescription || "El auténtico sabor a la brasa, broaster y platos típicos",
+        adminPinConfigured: Boolean(updatedSettings.adminPin),
       },
       message: "Ajustes guardados correctamente en la base de datos",
     });
-  } catch (error: any) {
+  } catch (error) {
+    console.error("Error al guardar ajustes:", error);
     return NextResponse.json(
-      { success: false, data: null, message: "Error al guardar ajustes", error: error.message },
+      { success: false, data: null, message: "Error al guardar ajustes" },
       { status: 500 }
     );
   }

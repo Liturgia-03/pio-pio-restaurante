@@ -1,18 +1,20 @@
-const CACHE_NAME = "pio-pio-menu-v3";
+const CACHE_NAME = "pio-pio-menu-v4";
 const STATIC_ASSETS = [
+  "/menu",
   "/logo-pio-pio.png",
   "/manifest.json",
-  "/manifest-admin.json",
   "/manifest-menu.json",
   "/manifest-waiter.json",
   "/favicon.ico",
 ];
 
-// Instalación: Cachear assets estáticos esenciales
+// Instalación: Cachear assets esenciales sin abortar si alguno falla individualmente
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(STATIC_ASSETS);
+    caches.open(CACHE_NAME).then(async (cache) => {
+      await Promise.allSettled(
+        STATIC_ASSETS.map((asset) => cache.add(asset))
+      );
     })
   );
   self.skipWaiting();
@@ -39,14 +41,18 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
 
   const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
 
-  // 1. REGLA ESTRICTA: NUNCA cachear llamadas a la API (/api/*) ni al panel administrativo (/admin/*)
-  // Esto garantiza que platos agotados y cambios de precios se sincronicen en tiempo real sin desfase.
-  if (url.pathname.startsWith("/api") || url.pathname.startsWith("/admin")) {
+  // 1. REGLA ESTRICTA: NUNCA cachear APIs ni panel administrativo ni vista de mesero
+  if (
+    url.pathname.startsWith("/api") ||
+    url.pathname.startsWith("/admin") ||
+    url.pathname.startsWith("/waiter")
+  ) {
     return;
   }
 
-  // 2. Navegación principal (HTML de la carta digital): NETWORK FIRST con fallback a caché
+  // 2. Navegación principal (HTML de la carta digital /menu): NETWORK FIRST con fallback a caché de /menu
   if (event.request.mode === "navigate") {
     event.respondWith(
       fetch(event.request)
@@ -57,17 +63,22 @@ self.addEventListener("fetch", (event) => {
           }
           return response;
         })
-        .catch(() => caches.match(event.request).then((res) => res || caches.match("/")))
+        .catch(() =>
+          caches.match(event.request).then((res) => res || caches.match("/menu"))
+        )
     );
     return;
   }
 
-  // 3. Assets estáticos (Logo, manifest, favicon): CACHE FIRST con actualización en red
+  // 3. Bundles versionados de Next.js (/_next/static/*) y assets estáticos: CACHE FIRST
   if (
+    url.pathname.startsWith("/_next/static/") ||
     url.pathname === "/logo-pio-pio.png" ||
     url.pathname.startsWith("/manifest") ||
     url.pathname.endsWith(".png") ||
-    url.pathname.endsWith(".ico")
+    url.pathname.endsWith(".ico") ||
+    url.pathname.endsWith(".css") ||
+    url.pathname.endsWith(".woff2")
   ) {
     event.respondWith(
       caches.match(event.request).then((cachedResponse) => {

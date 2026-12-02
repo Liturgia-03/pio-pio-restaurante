@@ -10,7 +10,8 @@ import { AdminHeader } from "@/components/admin/AdminHeader";
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerPathname, setDrawerPathname] = useState<string | null>(null);
+  const drawerOpen = drawerPathname === pathname;
   const [userRole, setUserRole] = useState<string | null>(() => {
     if (typeof window !== "undefined") {
       return localStorage.getItem("pio_user_role") || null;
@@ -21,7 +22,6 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   // Consultar el rol del usuario autenticado actual y refrescar ante cambios de ruta
   useEffect(() => {
     if (pathname === "/admin/login") {
-      setUserRole(null);
       if (typeof window !== "undefined") {
         localStorage.removeItem("pio_user_role");
       }
@@ -55,16 +55,13 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     };
   }, [pathname]);
 
-  // Cerrar el drawer automáticamente cada vez que cambia la ruta
-  useEffect(() => {
-    setDrawerOpen(false);
-  }, [pathname]);
+  const effectiveUserRole = pathname === "/admin/login" ? null : userRole;
 
   const handleOpenDrawer = () => {
     if (typeof window !== "undefined") {
       window.history.pushState({ pioAdminDrawer: true }, "");
     }
-    setDrawerOpen(true);
+    setDrawerPathname(pathname);
   };
 
   if (pathname === "/admin/login") {
@@ -84,8 +81,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   else if (pathname.includes("/admin/barra")) pageTitle = "BARRA RÁPIDA & MOSTRADOR";
   else if (pathname.includes("/admin/tables")) pageTitle = "CONTROL DE MESAS Y CAJA";
 
-  const isSuperAdmin = userRole === "SUPER_ADMIN" || pathname.startsWith("/admin/owner");
-  const effectiveRole = isSuperAdmin ? "SUPER_ADMIN" : userRole;
+  const isSuperAdmin = effectiveUserRole === "SUPER_ADMIN" || pathname.startsWith("/admin/owner");
+  const effectiveRole = isSuperAdmin ? "SUPER_ADMIN" : effectiveUserRole;
 
   return (
     <div className="min-h-screen bg-[#0f1115] text-gray-100 flex flex-col md:flex-row">
@@ -96,7 +93,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
       <AdminMobileDrawer
         isOpen={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
+        onClose={() => setDrawerPathname(null)}
         userRole={effectiveRole}
       />
 

@@ -65,7 +65,7 @@ export async function GET() {
         headerDescription: settings.headerDescription || "El auténtico sabor a la brasa, broaster y platos típicos",
       },
     });
-  } catch (error: any) {
+  } catch {
     return NextResponse.json(
       {
         success: false,

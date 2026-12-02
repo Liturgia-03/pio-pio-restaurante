@@ -47,7 +47,7 @@ export async function GET(request: Request) {
       session = await prisma.tableSession.findFirst({
         where: {
           tableNumber: normalizedTable,
-          status: { not: "CLOSED" },
+          status: { notIn: ["CLOSED", "CANCELLED"] },
         },
         include: {
           waiter: { select: { id: true, name: true } },
@@ -61,12 +61,14 @@ export async function GET(request: Request) {
     }
 
     // 3. Si hay sesión activa encontrada
-    if (session && session.status !== "CLOSED") {
-      const items = session.items || [];
-      const total = items.reduce((acc, it) => acc + Number(it.subtotal), 0);
+    if (session && session.status !== "CLOSED" && session.status !== "CANCELLED") {
+      const dishItems = (session.items || []).filter(
+        (it) => !it.isSystemNotification && !it.dishName.startsWith("🔔 Llamado de Mesero")
+      );
+      const total = dishItems.reduce((acc, it) => acc + Number(it.subtotal), 0);
 
-      // Cálculo de entrega y tiempo de espera en cocina
-      const confirmedItems = items.filter((it) => it.status !== "PENDING_CONFIRMATION");
+      // Cálculo de entrega y tiempo de espera en cocina (sin contar alertas de llamado de mesero)
+      const confirmedItems = dishItems.filter((it) => it.status !== "PENDING_CONFIRMATION");
       const pendingDeliveryItems = confirmedItems.filter((it) => !it.deliveredAt);
       const hasDeliveredItems = confirmedItems.some((it) => it.deliveredAt);
 
@@ -100,7 +102,7 @@ export async function GET(request: Request) {
           sessionId: session.id,
           tableNumber: session.tableNumber,
           status: session.status, // "PENDING_CONFIRMATION" | "OPEN" | "BILL_REQUESTED"
-          total: total > 0 ? total : session.total,
+          total: Number(total > 0 ? total : session.total),
           waiterName: session.waiter?.name || null,
           createdAt: session.createdAt,
           updatedAt: session.updatedAt,
@@ -110,15 +112,15 @@ export async function GET(request: Request) {
           deliveryState,
           pendingWaitMinutes,
           isOverdue,
-          itemsCount: items.reduce((acc, it) => acc + it.quantity, 0),
-          items: items.map((it) => ({
+          itemsCount: dishItems.reduce((acc, it) => acc + it.quantity, 0),
+          items: dishItems.map((it) => ({
             id: it.id,
             dishId: it.dishId,
             dishName: it.dishName,
             portionLabel: it.portionLabel,
-            unitPrice: it.unitPrice,
+            unitPrice: Number(it.unitPrice),
             quantity: it.quantity,
-            subtotal: it.subtotal,
+            subtotal: Number(it.subtotal),
             notes: it.notes,
             round: it.round,
             status: it.status,
@@ -150,7 +152,7 @@ export async function GET(request: Request) {
             status: "CLOSED",
             tableNumber: normalizedTable,
             sessionId: recentlyClosed.id,
-            total: recentlyClosed.total,
+            total: Number(recentlyClosed.total),
             closedAt: recentlyClosed.closedAt,
           },
         });
@@ -166,13 +168,13 @@ export async function GET(request: Request) {
         tableNumber: normalizedTable,
       },
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error al consultar estado de mesa:", error);
     return NextResponse.json(
       {
         success: false,
         message: "Error interno al consultar estado de la mesa",
-        error: error.message,
+        error: "Internal error",
       },
       { status: 500 }
     );

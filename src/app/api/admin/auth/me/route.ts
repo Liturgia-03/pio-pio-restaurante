@@ -49,9 +49,15 @@ export async function GET() {
         },
       }
     );
-  } catch (error: any) {
+  } catch (error: unknown) {
+    console.error("Error al verificar sesión:", error);
     return NextResponse.json(
-      { success: false, data: null, message: "Error al verificar sesión", error: error.message },
+      {
+        success: false,
+        data: null,
+        message: "Error al verificar sesión",
+        error: "Internal error",
+      },
       { status: 500 }
     );
   }

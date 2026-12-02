@@ -5,7 +5,10 @@ import { prisma } from "../src/lib/prisma";
 
 const PORT = 3001;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
-const JWT_SECRET = process.env.JWT_SECRET || "asadero-default-secret-key-change-me";
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  throw new Error("La variable de entorno JWT_SECRET es obligatoria para ejecutar stress-test.");
+}
 const key = new TextEncoder().encode(JWT_SECRET);
 const COOKIE_NAME = "asadero_admin_token";
 
@@ -332,7 +335,7 @@ async function runStressTests() {
 
     // Verificación estricta de consistencia en PostgreSQL
     const mesa7Sessions = await prisma.tableSession.findMany({
-      where: { tableNumber: "7", status: { not: "CLOSED" } },
+      where: { tableNumber: "7", status: { notIn: ["CLOSED", "CANCELLED"] } },
       include: { items: true },
     });
 
@@ -343,15 +346,15 @@ async function runStressTests() {
       const itemsCount = session7.items.length;
       const expectedTotal = 12000 + 8000 + 6000 + 23000 + 5000;
       const computedTotal = session7.items.reduce(
-        (acc: number, it: any) => acc + it.subtotal,
+        (acc: number, it: { subtotal: unknown }) => acc + Number(it.subtotal),
         0
       );
 
       console.log(`      - Total de ítems registrados: ${itemsCount} (Esperado: 5 productos)`);
-      console.log(`      - Total en comanda: $${session7.total} COP (Esperado: $${expectedTotal})`);
+      console.log(`      - Total en comanda: $${Number(session7.total)} COP (Esperado: $${expectedTotal})`);
       console.log(`      - Suma de subtotales: $${computedTotal} COP`);
 
-      if (itemsCount === 5 && session7.total === expectedTotal && computedTotal === expectedTotal) {
+      if (itemsCount === 5 && Number(session7.total) === expectedTotal && computedTotal === expectedTotal) {
         console.log(`   ✅ BLINDAJE CONFIRMADO: Cero cuentas duplicadas y total matemático 100% exacto.`);
       } else {
         console.warn(`   ⚠️ Advertencia: Discrepancia en total o cantidad de ítems.`);
@@ -402,7 +405,10 @@ async function runStressTests() {
         // 2. Mesero confirma el pedido
         await fetch(`${BASE_URL}/api/tables/${sessionId}/confirm`, {
           method: "PATCH",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            Cookie: `${COOKIE_NAME}=${adminToken}`,
+          },
           body: JSON.stringify({ action: "CONFIRM", waiterName: "Carlos" }),
         });
 
@@ -422,7 +428,10 @@ async function runStressTests() {
         const method = paymentMethods[idx % paymentMethods.length];
         await fetch(`${BASE_URL}/api/tables/${sessionId}/checkout`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            Cookie: `${COOKIE_NAME}=${adminToken}`,
+          },
           body: JSON.stringify({
             closedBy: `Admin en Caja [${method}]`,
             paymentMethod: method,
@@ -471,7 +480,7 @@ async function runStressTests() {
     const remainingActive = await prisma.tableSession.count({
       where: {
         tableNumber: { in: tableNumbers },
-        status: { not: "CLOSED" },
+        status: { notIn: ["CLOSED", "CANCELLED"] },
       },
     });
 

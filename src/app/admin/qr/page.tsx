@@ -1,21 +1,24 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useSyncExternalStore } from "react";
 import QRCode from "qrcode";
 import { QrCode, Printer, Download, Table, RefreshCw, ExternalLink, Copy } from "lucide-react";
+import { SmartImage } from "@/components/common/SmartImage";
 import { toast } from "sonner";
+
+const emptySubscribe = () => () => { };
 
 export default function AdminQRPage() {
   const [tableNumber, setTableNumber] = useState<number>(1);
-  const [baseUrl, setBaseUrl] = useState<string>("");
+  const detectedBaseUrl = useSyncExternalStore(
+    emptySubscribe,
+    () => window.location.origin,
+    () => ""
+  );
+  const [customBaseUrl, setCustomBaseUrl] = useState<string | null>(null);
+  const baseUrl = customBaseUrl ?? detectedBaseUrl;
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
   const printRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      setBaseUrl(window.location.origin);
-    }
-  }, []);
 
   const formattedTable = tableNumber.toString().padStart(2, "0");
   const fullUrl = `${baseUrl || "http://localhost:3000"}/menu?mesa=${formattedTable}`;
@@ -151,7 +154,7 @@ export default function AdminQRPage() {
             <input
               type="text"
               value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
+              onChange={(e) => setCustomBaseUrl(e.target.value)}
               placeholder="http://10.241.81.201:3000 o https://tu-dominio.com"
               className="w-full bg-[#14161a] border border-gray-800 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500 font-mono"
             />
@@ -174,9 +177,11 @@ export default function AdminQRPage() {
           {/* Logo Oficial y Nombre de Pío Pío */}
           <div className="flex items-center gap-3">
             <div className="relative w-12 h-12 rounded-full overflow-hidden border-2 border-amber-500 bg-amber-950 flex-shrink-0 shadow-md shadow-amber-500/20">
-              <img
+              <SmartImage
                 src="/logo-pio-pio.png"
                 alt="Pío Pío Asadero y Restaurante"
+                width={48}
+                height={48}
                 className="w-full h-full object-cover"
               />
             </div>
@@ -198,9 +203,12 @@ export default function AdminQRPage() {
           {/* Imagen QR */}
           <div className="w-48 h-48 sm:w-52 sm:h-52 bg-white p-2.5 rounded-2xl border-2 border-amber-200/80 shadow-inner flex items-center justify-center">
             {qrDataUrl ? (
-              <img
+              <SmartImage
                 src={qrDataUrl}
                 alt={`QR Mesa ${tableNumber}`}
+                width={208}
+                height={208}
+                unoptimized
                 className="w-full h-full object-contain"
               />
             ) : (

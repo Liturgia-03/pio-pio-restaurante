@@ -2,6 +2,7 @@
 
 import { ChevronRight } from "lucide-react";
 import { IconRenderer } from "@/components/common/IconRenderer";
+import { SmartImage } from "@/components/common/SmartImage";
 import { CategoryWithDishes } from "@/types";
 
 interface CategoryCardProps {
@@ -45,11 +46,12 @@ export function CategoryCard({ category, onSelect }: CategoryCardProps) {
       className="group relative w-full h-36 sm:h-44 rounded-3xl overflow-hidden cursor-pointer border border-gray-800/80 hover:border-amber-500/50 shadow-xl transition-all duration-300 active:scale-[0.98] select-none"
     >
       {/* Imagen de Fondo de Alta Calidad */}
-      <img
+      <SmartImage
         src={imageUrl}
         alt={category.name}
-        loading="lazy"
-        className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+        fill
+        sizes="(max-width: 640px) 100vw, 50vw"
+        className="object-cover transition-transform duration-500 group-hover:scale-105"
       />
 
       {/* Degradado Cinematográfico Oscuro para máxima legibilidad */}

@@ -25,14 +25,13 @@
 | **Gestión de Estado** | **TanStack Query (React Query v5)** con invalidación reactiva y actualizaciones optimistas |
 | **Iconografía** | **Lucide Icons** |
 | **Notificaciones** | **Sonner** (Toasts táctiles de alta visibilidad) |
-| **PWA & Offline** | Web App Manifest (`/manifest.json`), Service Worker (`/sw.js`) e iconos oficiales |
-| **Rutas Compiladas** | **25 rutas** (estáticas y dinámicas) con 0 errores en `npm run build` |
+| **PWA & Offline** | Web App Manifests (`/manifest.json`, `/manifest-menu.json`, `/manifest-admin.json`, `/manifest-waiter.json`), Service Worker (`/sw.js`) e iconos oficiales |
+| **Rutas Compiladas** | **26 rutas** (App Router + API) con 0 errores en `npm run build` |
 
 ### Punto de Entrada y Credenciales de Acceso
 - **Ruta Raíz (`/`):** Redirección automática del lado del servidor hacia `/admin/dashboard` (protegida por `middleware.ts`, enviando a `/admin/login` si no hay sesión).
 - **URL de Producción (En Vivo):** `https://pio-pio-restaurante.vercel.app` (o `/admin/login`)
-- **Usuario Administrador:** `Piopio123`
-- **Contraseña de Administrador:** `123456`
+- **Credenciales de Administrador:** Gestionadas vía variables de entorno (`ADMIN_INITIAL_EMAIL` / `ADMIN_INITIAL_PASSWORD`) y base de datos (no almacenadas en texto plano).
 
 ### Entornos de Ejecución y Carta Digital Pública
 - **Carta Digital de Clientes:** `https://pio-pio-restaurante.vercel.app/menu`
@@ -43,9 +42,9 @@
 
 ## 🏛️ 2. Arquitectura de Módulos del Sistema
 
-El sistema está desacoplado en dos grandes frentes de experiencia de usuario:
+El sistema está desacoplado en grandes frentes de experiencia de usuario:
 
-### 2.1. Carta Digital de Clientes (`/` y subcomponentes en `src/components/public/`)
+### 2.1. Carta Digital de Clientes (`/menu` y subcomponentes en `src/components/public/`)
 Diseñada con enfoque **Mobile-First estricto** (targets táctiles ≥ 44×44px, navegación operable con una sola mano):
 1. **Modal Promocional Inicial (`PromoModal.tsx`):** Se despliega automáticamente al entrar a la carta (demora configurable, ej. 800ms) para destacar el **Plato Estrella del Día** o descuento vigente, con botón directo para llevar al usuario al plato dentro del menú.
 2. **Encabezado con Buscador Inteligente (`PublicHeader.tsx`):** Muestra el logo oficial de Pío Pío con borde dorado, nombre del restaurante y botón de lupa para búsqueda instantánea en tiempo real por nombre de plato o descripción.
@@ -58,15 +57,15 @@ Diseñada con enfoque **Mobile-First estricto** (targets táctiles ≥ 44×44px,
    - Selector de tamaños o porciones (ej. Pollo Completo, Medio, Cuarto) con actualización de precio en tiempo real.
    - Botón directo para añadir al carrito con confirmación mediante Toast.
 5. **Carrito de Compras y Pedido por WhatsApp (`CartContext.tsx` y `CartSheet.tsx`):**
-   - Botón flotante inferior con indicador de cantidad de platos y total acumulado en pesos colombianos (COP).
+   - Barra inferior persistente y cajón del carrito con indicador de cantidad de platos y total acumulado en pesos colombianos (COP).
    - Permite al comensal especificar si está en mesa (solicitando el número de mesa) o si es para domicilio/llevar (solicitando nombre y dirección).
    - Construye automáticamente un mensaje estructurado con emojis y formato profesional listo para enviar al WhatsApp del negocio.
 
-### 2.2. Panel Administrativo Mobile-First (`/admin/*`)
-Diseñado para que el administrador, cajero o personal de cocina gestione la carta desde cualquier smartphone:
+### 2.2. App de Meseros (`/waiter`) y Panel Administrativo Mobile-First (`/admin/*`)
+Diseñado para que el administrador, dueño, cajero o personal de salón gestionen pedidos, caja y carta desde cualquier smartphone o escritorio:
 1. **Dashboard General (`/admin/dashboard`):** Resumen de KPIs (platos activos, platos agotados, categorías, promociones) y lista de disponibilidad rápida con switches iOS para alternar disponibilidad en segundos.
-2. **Gestión de Platos (`/admin/dishes`):** Buscador, filtro por categoría y switch instantáneo de disponibilidad con actualización optimista (sin recargar la pantalla).
-3. **Creador y Editor de Platos (`/admin/dishes/new` y `/admin/dishes/[id]`):** Formulario intuitivo que incluye carga de imágenes desde el almacenamiento o cámara mediante el endpoint `/api/upload`, selector de insignias y gestor de porciones múltiples.
+2. **Salón, Barra Rápida y Caja (`/admin/tables`, `/admin/barra`, `/admin/caja`, `/admin/owner`):** Operación de mesas en tiempo real, comandas rápidas de barra, arqueos/turnos de caja con tirilla PNG HD, gastos y panel ejecutivo del dueño (`SUPER_ADMIN`).
+3. **Gestión de Platos (`/admin/dishes`):** Buscador, filtro por categoría, switch instantáneo de disponibilidad con actualización optimista, creador y editor de platos con carga optimizada de imágenes a Cloudinary mediante `/api/upload`, selector de insignias y gestor de porciones múltiples.
 4. **Gestor de Categorías (`/admin/categories`):** Reordenamiento visual y control de nombres e iconos de cada categoría gastronómica.
 5. **Editor del Modal Promocional (`/admin/promo-modal`):** Simulador de teléfono inteligente en vivo (Live Mockup) que muestra en tiempo real cómo se verá la promoción antes de guardarla.
 6. **Generador e Imprimible de Códigos QR para Mesas (`/admin/qr`):**
@@ -75,7 +74,7 @@ Diseñado para que el administrador, cajero o personal de cocina gestione la car
    - Botón para descargar el QR en alta resolución (`QR-Mesa-XX-Pio-Pio.png`).
    - Botón para imprimir (`@media print`) configurado para aislar únicamente la tarjeta en hoja blanca limpia.
 7. **Ajustes Generales del Restaurante (`/admin/settings`):**
-   - Edición de nombre del establecimiento, número de WhatsApp para pedidos, horarios de atención, dirección y credenciales Wi-Fi (persistencia en `src/data/settings.json`).
+   - Edición de nombre del establecimiento, número de WhatsApp para pedidos, horarios de atención, dirección y credenciales Wi-Fi (persistencia en PostgreSQL Supabase vía modelo `RestaurantSettings`).
 
 ---
 
@@ -380,12 +379,10 @@ Los datos iniciales se extrajeron fielmente de la carta plastificada real del re
 
 ### Hito 23: Renovación de Autenticación, Credenciales y Gestión de Acceso
 - **Campos Limpios en Login (`/admin/login`):** Eliminación de valores hardcodeados por defecto; los campos de usuario y contraseña cargan ahora completamente vacíos (`""`).
-- **Cambio de "Correo" por "Usuario":** Reemplazo de etiqueta, placeholder e icono (`Mail` -> `User`), permitiendo autenticación por nombre de usuario (`Piopio123`).
+- **Cambio de "Correo" por "Usuario":** Reemplazo de etiqueta, placeholder e icono (`Mail` -> `User`), permitiendo autenticación por nombre de usuario.
 - **Visibilidad Dinámica de Contraseñas:** Integración de botón táctil de mostrar/ocultar con iconos `Eye` y `EyeOff` en la pantalla de login y en el formulario de ajustes.
-- **Nuevas Credenciales Establecidas y Sincronizadas:**
-  - **Usuario:** `Piopio123`
-  - **Contraseña:** `123456`
-  - Base de datos Neon PostgreSQL actualizada con el nuevo hash bcrypt.
+- **Credenciales Iniciales (Redacción de Seguridad):**
+  - Las credenciales iniciales se inyectan exclusivamente vía variables de entorno (`ADMIN_INITIAL_EMAIL` / `ADMIN_INITIAL_PASSWORD`) con hash bcrypt en PostgreSQL.
 - **Gestión Editable de Credenciales en el Panel (`/admin/settings`):**
   - El administrador puede actualizar su nombre de usuario y su contraseña desde el módulo de ajustes en cualquier momento.
 - **Certificación Técnica:**
@@ -1336,298 +1333,6 @@ Los datos iniciales se extrajeron fielmente de la carta plastificada real del re
 - **Certificación Técnica:**
   - `npm run build`: Compilación exitosa con **código de salida 0** en las 26 rutas estáticas y dinámicas.
 
-### Hito 81: Unificación y Sincronización Estricta de la Zona Horaria de Colombia (America/Bogota, UTC-5)
-- **Diagnóstico del Desfase Horario:**
-  1. El usuario abrió caja a las 11:28 a.m. (hora local Colombia), y en la base de datos Supabase el timestamp UTC se guardó correctamente como `16:28:33.636Z`.
-  2. Sin embargo, en el frontend se utilizaban métodos como `.toLocaleString()` y `.toLocaleTimeString()` sin especificar `timeZone: "America/Bogota"`, provocando que en navegadores o dispositivos configurados con otra zona horaria se mostraran desfases de hasta 5 horas.
-  3. Adicionalmente, el turno activo de caja aún no había sido liquidado, por lo que el botón "Tirilla" en la sección de historial abría el turno previo (cerrado durante la madrugada).
-  4. En la cabecera principal de la caja no se informaba explícitamente la hora de apertura del turno activo.
-- **Solución Implementada:**
-  1. **Utilidades Centralizadas de Fecha y Hora ([src/lib/formatters.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/lib/formatters.ts)):**
-     - Constante `BOGOTA_TIMEZONE = "America/Bogota"`.
-     - `formatDateTime(date)`: Formato completo en español colombiano (ej: `24/11/2026, 11:28 a. m.`).
-     - `formatTime(date)`: Formato de hora en 12h con indicador am/pm (ej: `11:28 a. m.`).
-     - `formatDate(date)`: Formato de fecha estándar (ej: `24/11/2026`).
-     - `getBogotaDayBounds(dateStr)`: Calcula con exactitud matemática el inicio (`05:00:00 UTC`) y fin (`04:59:59.999 UTC del día siguiente`) del día en Colombia, protegiendo las ventas nocturnas en los reportes de Vercel.
-  2. **Actualización Integral de Módulos ([src/components/admin/AdminCajaView.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminCajaView.tsx), [src/app/admin/tables/page.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/admin/tables/page.tsx), [src/components/admin/AdminBarraView.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminBarraView.tsx), [src/app/waiter/page.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/waiter/page.tsx)):**
-     - Cabecera de Caja: Muestra claramente `Abierto por LUIS MARTINEZ a las 11:28 a. m. (24/11/2026) • Base inicial: $262.000`.
-     - Tirilla de Cierre y Liquidación (pantalla, archivo `.txt`, WhatsApp): Fechas y horas de apertura y cierre fijadas estrictamente en horario de Colombia.
-     - Historial de turnos liquidados, ventas de mesas, comandas de barra y bitácora de auditoría 100% sincronizados con `America/Bogota`.
-  3. **Backend de Reportes Contables ([src/app/api/admin/caja/reports/route.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/api/admin/caja/reports/route.ts)):**
-     - Filtros de reportes por día y personalizados adaptados al ciclo de 24 horas de Colombia.
-- **Certificación Técnica:**
-  - `npm run build`: Compilación exitosa con **código de salida 0** en las 26 rutas del sistema.
-
-### Hito 82: Implementación del Rol Super Admin (Dueño) y Dashboard Ejecutivo Móvil
-- **Requerimiento:**
-  1. Estructurar un nuevo rol `SUPER_ADMIN` exclusivo para el dueño del negocio con credenciales dedicadas (`Superadmin` / `123456`).
-  2. Al iniciar sesión con dicho rol, redirigir automáticamente al nuevo Dashboard Ejecutivo Móvil (`/admin/owner`).
-  3. Proporcionar monitoreo financiero y operativo en tiempo real desde el celular (modo seguro de solo lectura sin riesgo de alterar la caja física).
-  4. Proveer módulo exclusivo de gestión de personal (cajeros, meseros, PINes de 4 dígitos y clave maestra de auditoría) y consulta de bitácora forense de seguridad.
-- **Solución Implementada:**
-  1. **Usuario y Rol en Supabase PostgreSQL:**
-     - Usuario `Superadmin` registrado con `role: "SUPER_ADMIN"` y contraseña cifrada con bcrypt.
-     - Separación de responsabilidades: el cajero operativo mantiene rol `ADMIN` (opera la caja física y mesas), mientras que el dueño tiene `SUPER_ADMIN` (supervisión ejecutiva remota y administración de personal).
-  2. **APIs RESTful de Backend:**
-     - `GET /api/admin/owner/stats`: Consolida en tiempo real las ventas de hoy (efectivo, digital, total), gastos operativos (efectivo, digital, total), arqueo de efectivo en cajón, utilidad neta en vivo, mesas ocupadas/libres, total en comensales y feeds de últimos cobros y egresos.
-     - `GET / POST / PATCH / DELETE /api/admin/owner/staff`: CRUD completo para creación de cajeros, cambio de contraseñas de usuarios, activación/desactivación de meseros, cambio de PIN de meseros y actualización del PIN maestro de auditoría de 4 dígitos.
-  3. **Dashboard Ejecutivo Móvil ([src/components/admin/OwnerDashboardView.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/OwnerDashboardView.tsx), [src/app/admin/owner/page.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/admin/owner/page.tsx)):**
-     - **Pestaña 1 (Finanzas & En Vivo):** Tarjetas KPI maestras (Ventas hoy, Efectivo en cajón, Gastos hoy, Utilidad Neta en vivo), tarjeta del estado del salón en tiempo real y feeds cronológicos de cobros y gastos con actualización cada 20 segundos y botón manual de refresco.
-     - **Pestaña 2 (Personal & Accesos):** Gestión de cuentas de cajeros, meseros de salón con sus PINes y PIN maestro de auditoría con modales interactivos.
-     - **Pestaña 3 (Auditoría & Seguridad):** Visualización de la bitácora inmutable de eventos críticos.
-  4. **Navegación y Autenticación:**
-     - `src/app/admin/login/page.tsx`: Redirección inteligente. Al iniciar sesión con `SUPER_ADMIN` abre directamente `/admin/owner`. Si es `ADMIN` abre `/admin/dashboard`.
-     - `AdminNavSidebar.tsx` y `AdminMobileDrawer.tsx`: Enlace destacado `👑 Panel del Dueño` (`/admin/owner`).
-- **Certificación Técnica:**
-  - `npm run build`: Compilación exitosa con **código de salida 0** en las 27 rutas estáticas y dinámicas.
-
-### Hito 83: Menú Exclusivo y Simplificado a 3 Pestañas para el Super Admin
-- **Requerimiento:**
-  1. El usuario confirmó que le agrada plenamente todo el contenido mostrado en el **Panel Ejecutivo del Dueño (Super Admin)**.
-  2. En el rol `SUPER_ADMIN` se debían eliminar todas las opciones operativas innecesarias (no debe haber Barra rápida, ni Crear platos, ni Categorías, ni Códigos QR, ni Mesas).
-  3. Al Super Admin únicamente le interesa la contabilidad y movimientos diarios del negocio.
-  4. Su menú debe componerse **estricta y exclusivamente de 3 pestañas**:
-     - 👑 **Panel Ejecutivo del Dueño** (`/admin/owner`)
-     - 💵 **Caja & Contabilidad** (`/admin/caja`)
-     - ⚙️ **Ajustes Generales del Asadero** (`/admin/settings`)
-- **Solución Implementada:**
-  1. **Detección Dinámica de Rol en Shell ([src/components/admin/AdminShell.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminShell.tsx)):**
-     - Consulta al montar `/api/admin/auth/me` para obtener el rol del usuario conectado (`userRole`).
-     - Si es `SUPER_ADMIN`, se oculta completamente el cajón desplegable lateral de Barra Rápida (`AdminBarraDrawer`).
-     - Propaga la propiedad `userRole` hacia los componentes de navegación.
-  2. **Barra Lateral de Escritorio ([src/components/admin/AdminNavSidebar.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminNavSidebar.tsx)):**
-     - Si `userRole === "SUPER_ADMIN"`, muestra únicamente las 3 opciones solicitadas y un distintivo de cabecera *"SUPER ADMIN • DUEÑO"*.
-  3. **Menú Desplegable Táctil ([src/components/admin/AdminMobileDrawer.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminMobileDrawer.tsx)):**
-     - Si `userRole === "SUPER_ADMIN"`, el cajón solo despliega las 3 pestañas ejecutivas, suprimiendo platos, categorías, mesas, barra rápida y códigos QR.
-  4. **Barra Inferior Móvil ([src/components/admin/AdminBottomBar.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminBottomBar.tsx)):**
-     - Si `userRole === "SUPER_ADMIN"`, renderiza una barra minimalista y ergonómica de 3 accesos directos (👑 Dueño, 💵 Caja, ⚙️ Ajustes), eliminando el botón central flotante (+) de agregar platos.
-- **Certificación Técnica:**
-  - `npm run build`: Compilación exitosa con **código de salida 0** en las 27 rutas.
-
-
-### Hito 77: Suite Integral de Pruebas de Rendimiento, Estrés y Concurrencia Multimodular
-- **Fecha:** 24 de Noviembre de 2026
-- **Archivos Modificados:**
-  - [scripts/stress-test.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/scripts/stress-test.ts)
-  - [DOCUMENTO_DE_SEGUIMIENTO.md](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/DOCUMENTO_DE_SEGUIMIENTO.md)
-- **Alcance y Ejecución:**
-  1. **Actualización de la Suite de Pruebas de Estrés:**
-     - Incorporación de métricas de alta precisión: percentiles P50 (mediana), P95, Throughput (req/s), tiempos mínimos, máximos y promedios.
-     - Cobertura de autenticación JWT segura con `jose` para evaluar endpoints privados administrativos (`/api/admin/barra` y `/api/admin/caja/reports`).
-  2. **Escenarios de Prueba Evaluados y Resultados Obtenidos:**
-     - **Escenario 1 (Carta Digital - `/api/public/menu`):** 50 clientes concurrentes. Tasa de éxito: **100% (50/50)**. Promedio: 3.524 ms, P95: 3.527 ms, Throughput: **14.1 req/s**.
-     - **Escenario 2 (Salón de Mesas - `/api/tables`):** 30 consultas concurrentes del estado de mesas y sesiones activas. Tasa de éxito: **100% (30/30)**. Promedio: 7.474 ms, P95: 8.289 ms, Throughput: **3.6 req/s**.
-     - **Escenario 3 (Barra Rápida - `/api/admin/barra`):** 30 peticiones concurrentes de colas de mostrador y pedidos rápidos. Tasa de éxito: **100% (30/30)**. Promedio: 3.481 ms, P95: 5.643 ms, Throughput: **5.3 req/s**.
-     - **Escenario 4 (Caja & Contabilidad - `/api/admin/caja/reports`):** 20 consultas concurrentes de arqueo, balances, ingresos y gastos. Tasa de éxito: **100% (20/20)**. Promedio: 4.425 ms, P95: 5.483 ms, Throughput: **3.6 req/s**.
-     - **Escenario 5 (Race Condition Mesa #7):** 5 comensales simultáneos enviando pedidos por QR en el mismo instante. Tasa de éxito: **100% (5/5)**. Integridad en base de datos: 1 sola cuenta creada (0 duplicadas), 5 ítems registrados, total en comanda $54.000 COP 100% exacto.
-     - **Escenario 6 (Ciclo Completo de Hora Pico - 15 Mesas Simultáneas):** Ciclo completo (Pedido QR -> Confirmación -> Adición -> Cobro multiforma Efectivo/Nequi/Tarjeta/Mixto -> Liberación). Tasa de éxito: **100% (15/15)**. Promedio por ciclo completo: 10.145 ms.
-     - **Escenario 7 (Limpieza y Consistencia):** Base de datos restaurada con 0 sesiones residuales y todas las mesas libres.
-- **Certificación Técnica:**
-  - `npm run test:stress`: Ejecución con **código de salida 0** y 100% de éxito en todas las pruebas.
-  - `npm run build`: Compilación limpia de 26 rutas estáticas y dinámicas.
-
-### Hito 78: Purga Transaccional Segura y Puesta en Ceros para Estreno Oficial
-- **Fecha:** 24 de Noviembre de 2026
-- **Archivos Agregados / Modificados:**
-  - [scripts/purge-history.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/scripts/purge-history.ts)
-  - [DOCUMENTO_DE_SEGUIMIENTO.md](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/DOCUMENTO_DE_SEGUIMIENTO.md)
-- **Alcance y Ejecución:**
-  1. **Preservación Absoluta del Menú Digital y Datos Maestros (100% Intactos):**
-     - **Categorías gastronómicas:** 11 categorías preservadas.
-     - **Platos del menú:** 75 platos activos con sus fotos, descripciones e insignias intactos.
-     - **Porciones:** 4 porciones configuradas intactas.
-     - **Mesas:** 19 mesas del restaurante listas y libres (🟢 Libre).
-     - **Meseros:** 2 meseros con sus PINs registrados intactos.
-     - **Usuarios administradores:** Cuenta principal y credenciales preservadas.
-  2. **Purga Transaccional Completa (Puesta a Ceros en PostgreSQL Supabase):**
-     - Eliminadas 22 sesiones históricas de mesas y barra rápida (`TableSession`).
-     - Eliminados 66 ítems de comandas de prueba (`OrderItem`).
-     - Eliminados turnos históricos y activos de caja (`CashShift`).
-     - Gastos de caja verificados en **$0** (`Expense`).
-     - Registros de auditoría histórica purgados (`AuditLog`).
-  3. **Certificación de Estado en Ceros:**
-     - Comandas activas / históricas: **0 (Ceros)**.
-     - Cuentas de mesas / barra: **0 (Ceros)**.
-     - Gastos: **0 (Ceros)**.
-     - Turnos de caja: **0 (Ceros)**.
-     - Auditoría: **0 (Ceros)**.
-     - Próximo ticket automático de Barra Rápida: **#01**.
-     - Salón de mesas: **Todas las 19 mesas en estado LIBRE 🟢**.
-- **Resultado:** El sistema queda 100% limpio y listo para el estreno oficial del asadero.
-
-### Hito 79: Descarga, Compartir y Desglose Detallado de Gastos en Tirilla de Liquidación
-- **Fecha:** 24 de Noviembre de 2026
-- **Archivos Modificados:**
-  - [src/app/api/admin/caja/shift/route.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/api/admin/caja/shift/route.ts)
-  - [src/components/admin/AdminCajaView.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components\admin\AdminCajaView.tsx)
-  - [DOCUMENTO_DE_SEGUIMIENTO.md](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/DOCUMENTO_DE_SEGUIMIENTO.md)
-- **Alcance y Cambios Realizados:**
-  1. **Desglose Exhaustivo de Gastos en la Tirilla Térmica:**
-     - En el modal de comprobante de liquidación y cierre de caja se incorporó la sección `DETALLE DE GASTOS (N):` que lista cada gasto individual con:
-       - Número consecutivo y descripción del egreso.
-       - Monto individual en rojo (`-$ XX.XXX`).
-       - Categoría específica (Pollo & Carnes, Carbón/Gas, Verduras, Empaques, etc.) y forma de pago (`💵 Efectivo` o `📱 Nequi/Transferencia`).
-       - Nombre del solicitante/responsable y número de factura/voucher de soporte (si aplica).
-       - Subtotales discriminados por gastos en efectivo y transferencia, más el total consolidado.
-  2. **Capacidades de Descarga y Compartir:**
-     - 📥 **Botón Descargar:** Genera y descarga automáticamente un archivo de texto estructurado (`Tirilla-Liquidacion-PioPio-YYYY-MM-DD.txt`) con la factura térmica completa.
-     - 📤 **Botón Compartir:** Integra `navigator.share` para compartir nativamente a cualquier aplicación móvil o de escritorio (Telegram, Correo, Drive, Mensajes). Incluye fallback automático que copia al portapapeles con confirmación en toast.
-     - 💬 **Botón WhatsApp:** Abre un enlace directo de WhatsApp con el resumen de liquidación pre-formateado con emojis y detalles contables listo para enviar a socios o dueños.
-     - 🖨️ **Botón Imprimir:** Mantiene la compatibilidad con impresoras térmicas POS y diálogo del sistema para "Guardar como PDF".
-  3. **Backend Optimizado:**
-     - En [src/app/api/admin/caja/shift/route.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/api/admin/caja/shift/route.ts), el listado de turnos recientes (`recentClosedShifts`) ahora incluye la relación completa de gastos (`expenses`) ordenados cronológicamente, permitiendo ver la tirilla histórica con sus gastos en cualquier momento.
-- **Certificación Técnica:**
-  - `npm run build`: Compilación exitosa con **código de salida 0** en las 26 rutas del sistema.
-
-### Hito 82: Implementación del Rol Super Admin (Dueño) y Dashboard Ejecutivo Móvil
-- **Requerimiento:**
-  1. Estructurar un nuevo rol `SUPER_ADMIN` exclusivo para el dueño del negocio con credenciales dedicadas (`Superadmin` / `123456`).
-  2. Al iniciar sesión con dicho rol, redirigir automáticamente al nuevo Dashboard Ejecutivo Móvil (`/admin/owner`).
-  3. Proporcionar monitoreo financiero y operativo en tiempo real desde el celular (modo seguro de solo lectura sin riesgo de alterar la caja física).
-  4. Proveer módulo exclusivo de gestión de personal (cajeros, meseros, PINes de 4 dígitos y clave maestra de auditoría) y consulta de bitácora forense de seguridad.
-- **Solución Implementada:**
-  1. **Usuario y Rol en Supabase PostgreSQL:**
-     - Usuario `Superadmin` registrado con `role: "SUPER_ADMIN"` y contraseña cifrada con bcrypt.
-     - Separación de responsabilidades: el cajero operativo mantiene rol `ADMIN` (opera la caja física y mesas), mientras que el dueño tiene `SUPER_ADMIN` (supervisión ejecutiva remota y administración de personal).
-  2. **APIs RESTful de Backend:**
-     - `GET /api/admin/owner/stats`: Consolida en tiempo real las ventas de hoy (efectivo, digital, total), gastos operativos (efectivo, digital, total), arqueo de efectivo en cajón, utilidad neta en vivo, mesas ocupadas/libres, total en comensales y feeds de últimos cobros y egresos.
-     - `GET / POST / PATCH / DELETE /api/admin/owner/staff`: CRUD completo para creación de cajeros, cambio de contraseñas de usuarios, activación/desactivación de meseros, cambio de PIN de meseros y actualización del PIN maestro de auditoría de 4 dígitos.
-  3. **Dashboard Ejecutivo Móvil ([src/components/admin/OwnerDashboardView.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/OwnerDashboardView.tsx), [src/app/admin/owner/page.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/admin/owner/page.tsx)):**
-     - **Pestaña 1 (Finanzas & En Vivo):** Tarjetas KPI maestras (Ventas hoy, Efectivo en cajón, Gastos hoy, Utilidad Neta en vivo), tarjeta del estado del salón en tiempo real y feeds cronológicos de cobros y gastos con actualización cada 20 segundos y botón manual de refresco.
-     - **Pestaña 2 (Personal & Accesos):** Gestión de cuentas de cajeros, meseros de salón con sus PINes y PIN maestro de auditoría con modales interactivos.
-     - **Pestaña 3 (Auditoría & Seguridad):** Visualización de la bitácora inmutable de eventos críticos.
-  4. **Navegación y Autenticación:**
-     - `src/app/admin/login/page.tsx`: Redirección inteligente. Al iniciar sesión con `SUPER_ADMIN` abre directamente `/admin/owner`. Si es `ADMIN` abre `/admin/dashboard`.
-     - `AdminNavSidebar.tsx` y `AdminMobileDrawer.tsx`: Enlace destacado `👑 Panel del Dueño` (`/admin/owner`).
-- **Certificación Técnica:**
-  - `npm run build`: Compilación exitosa con **código de salida 0** en las 27 rutas estáticas y dinámicas.
-
-### Hito 83: Menú Exclusivo y Simplificado a 3 Pestañas para el Super Admin
-- **Requerimiento:**
-  1. El usuario confirmó que le agrada plenamente todo el contenido mostrado en el **Panel Ejecutivo del Dueño (Super Admin)**.
-  2. En el rol `SUPER_ADMIN` se debían eliminar todas las opciones operativas innecesarias (no debe haber Barra rápida, ni Crear platos, ni Categorías, ni Códigos QR, ni Mesas).
-  3. Al Super Admin únicamente le interesa la contabilidad y movimientos diarios del negocio.
-  4. Su menú debe componerse **estricta y exclusivamente de 3 pestañas**:
-     - 👑 **Panel Ejecutivo del Dueño** (`/admin/owner`)
-     - 💵 **Caja & Contabilidad** (`/admin/caja`)
-     - ⚙️ **Ajustes Generales del Asadero** (`/admin/settings`)
-- **Solución Implementada:**
-  1. **Detección Dinámica de Rol en Shell ([src/components/admin/AdminShell.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminShell.tsx)):**
-     - Consulta al montar `/api/admin/auth/me` para obtener el rol del usuario conectado (`userRole`).
-     - Si es `SUPER_ADMIN`, se oculta completamente el cajón desplegable lateral de Barra Rápida (`AdminBarraDrawer`).
-     - Propaga la propiedad `userRole` hacia los componentes de navegación.
-  2. **Barra Lateral de Escritorio ([src/components/admin/AdminNavSidebar.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminNavSidebar.tsx)):**
-     - Si `userRole === "SUPER_ADMIN"`, muestra únicamente las 3 opciones solicitadas y un distintivo de cabecera *"SUPER ADMIN • DUEÑO"*.
-  3. **Menú Desplegable Táctil ([src/components/admin/AdminMobileDrawer.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminMobileDrawer.tsx)):**
-     - Si `userRole === "SUPER_ADMIN"`, el cajón solo despliega las 3 pestañas ejecutivas, suprimiendo platos, categorías, mesas, barra rápida y códigos QR.
-  4. **Barra Inferior Móvil ([src/components/admin/AdminBottomBar.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminBottomBar.tsx)):**
-     - Si `userRole === "SUPER_ADMIN"`, renderiza una barra minimalista y ergonómica de 3 accesos directos (👑 Dueño, 💵 Caja, ⚙️ Ajustes), eliminando el botón central flotante (+) de agregar platos.
-- **Certificación Técnica:**
-  - `npm run build`: Compilación exitosa con **código de salida 0** en las 27 rutas.
-
-
-### Hito 80: Registro de Base Dejada para Próximo Turno, Efectivo Retirado y Cálculo Automático de Base con Caja Cerrada
-- **Requerimiento:**
-  1. Permitir que el sistema opere ventas y gastos incluso cuando la caja se encuentre cerrada.
-  2. Al cerrar y liquidar un turno, registrar explícitamente cuánto dinero queda en base en el cajón para el siguiente turno (`baseLeftForNext`), y cuánto dinero se retira o consigna (`withdrawnCash`).
-  3. Si la caja está cerrada y se registran ventas posteriores en efectivo, ese dinero debe sumarse automáticamente a la base sugerida de la próxima apertura de caja.
-  4. Si se registran gastos en efectivo con la caja cerrada, deben restarse de la base que se dejó en el cajón.
-  5. Ambos valores (Base Dejada en Caja y Efectivo Retirado / Consignado) deben reflejarse fielmente en la tirilla de liquidación (en pantalla, comprobante descargable `.txt`, mensaje de WhatsApp y formato de impresión térmico/PDF), así como en el modal de apertura del siguiente turno.
-- **Solución Implementada:**
-  1. **Modelo de Base de Datos en Supabase PostgreSQL ([prisma/schema.prisma](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/prisma/schema.prisma)):**
-     - Se incorporaron los campos en el modelo `CashShift`:
-       - `baseLeftForNext Float? @default(0)`: Base en efectivo que el cajero deja en el cajón para el turno siguiente.
-       - `withdrawnCash Float? @default(0)`: Efectivo retirado o consignado (`Math.max(0, actualCash - baseLeftForNext)`).
-     - Sincronización exitosa ejecutada mediante `npx prisma db push` contra el clúster de Supabase (`aws-1-us-west-2.pooler.supabase.com:5432`) y regeneración de Prisma Client.
-  2. **Lógica de Backend ([src/app/api/admin/caja/shift/route.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/api/admin/caja/shift/route.ts)):**
-     - **`GET` (Cálculo Inter-Turno):** Cuando no hay un turno activo, consulta el último turno cerrado para extraer su `baseLeftForNext`. Luego consulta las ventas cerradas (`TableSession` cerradas después del último turno) y los gastos con `cashShiftId: null`. Calcula el balance en efectivo:
-       $$\text{Base Sugerida} = \max(0, \text{Base Dejada Anterior} + \text{Ventas Efectivo Caja Cerrada} - \text{Gastos Efectivo Caja Cerrada})$$
-       Retorna el objeto `interShiftSummary` con los conteos y montos discriminados.
-     - **`PATCH` (Cierre y Liquidación de Turno):** Recibe `baseLeftForNext` desde el modal de cierre, calcula `withdrawnCash = Math.max(0, actualCash - baseLeftForNext)` y persiste ambos valores en el registro `CashShift`.
-     - **`POST` (Apertura de Turno):** Al iniciar un nuevo turno, vincula de forma transaccional los gastos registrados con caja cerrada (`cashShiftId: null`) para preservar la trazabilidad histórica.
-  3. **Interfaz de Usuario y Tirilla de Liquidación ([src/components/admin/AdminCajaView.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminCajaView.tsx)):**
-     - **Modal de Cierre (`showCloseModal`):**
-       - Campo numérico para registrar `baseLeftForNext` con botones de ajuste rápido: `$0 (Retirar Todo)`, `$50.000`, `$100.000` y `Base Actual`.
-       - Indicador dinámico en tiempo real del *Efectivo a Retirar / Consignar* (`countedCash - baseLeftForNext`).
-     - **Modal de Apertura (`showOpenModal`):**
-       - Tarjeta informativa de *Cálculo de Base Sugerida* cuando hubo movimientos con caja cerrada o base previa, mostrando la base dejada, ventas (+) y egresos (-), con botón de 1 clic para aplicar el valor sugerido.
-     - **Vista de Caja Cerrada:** Banner visual que alerta al cajero del dinero físico acumulado en el cajón antes de abrir el turno.
-     - **Tirilla de Liquidación (Pantalla, Descarga `.txt`, Compartir y WhatsApp):**
-       - Muestra en el bloque de arqueo la línea `• Base Dejada en Caja (Próx. Turno)` y `• Efectivo Retirado / Consignado`.
-       - Tarjetas históricas de turnos cerrados con etiquetas visibles de base dejada y dinero retirado.
-- **Certificación Técnica:**
-  - `npm run build`: Compilación exitosa con **código de salida 0** en las 26 rutas estáticas y dinámicas.
-
-### Hito 81: Unificación y Sincronización Estricta de la Zona Horaria de Colombia (America/Bogota, UTC-5)
-- **Diagnóstico del Desfase Horario:**
-  1. El usuario abrió caja a las 11:28 a.m. (hora local Colombia), y en la base de datos Supabase el timestamp UTC se guardó correctamente como `16:28:33.636Z`.
-  2. Sin embargo, en el frontend se utilizaban métodos como `.toLocaleString()` y `.toLocaleTimeString()` sin especificar `timeZone: "America/Bogota"`, provocando que en navegadores o dispositivos configurados con otra zona horaria se mostraran desfases de hasta 5 horas.
-  3. Adicionalmente, el turno activo de caja aún no había sido liquidado, por lo que el botón "Tirilla" en la sección de historial abría el turno previo (cerrado durante la madrugada).
-  4. En la cabecera principal de la caja no se informaba explícitamente la hora de apertura del turno activo.
-- **Solución Implementada:**
-  1. **Utilidades Centralizadas de Fecha y Hora ([src/lib/formatters.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/lib/formatters.ts)):**
-     - Constante `BOGOTA_TIMEZONE = "America/Bogota"`.
-     - `formatDateTime(date)`: Formato completo en español colombiano (ej: `24/11/2026, 11:28 a. m.`).
-     - `formatTime(date)`: Formato de hora en 12h con indicador am/pm (ej: `11:28 a. m.`).
-     - `formatDate(date)`: Formato de fecha estándar (ej: `24/11/2026`).
-     - `getBogotaDayBounds(dateStr)`: Calcula con exactitud matemática el inicio (`05:00:00 UTC`) y fin (`04:59:59.999 UTC del día siguiente`) del día en Colombia, protegiendo las ventas nocturnas en los reportes de Vercel.
-  2. **Actualización Integral de Módulos ([src/components/admin/AdminCajaView.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminCajaView.tsx), [src/app/admin/tables/page.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/admin/tables/page.tsx), [src/components/admin/AdminBarraView.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminBarraView.tsx), [src/app/waiter/page.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/waiter/page.tsx)):**
-     - Cabecera de Caja: Muestra claramente `Abierto por LUIS MARTINEZ a las 11:28 a. m. (24/11/2026) • Base inicial: $262.000`.
-     - Tirilla de Cierre y Liquidación (pantalla, archivo `.txt`, WhatsApp): Fechas y horas de apertura y cierre fijadas estrictamente en horario de Colombia.
-     - Historial de turnos liquidados, ventas de mesas, comandas de barra y bitácora de auditoría 100% sincronizados con `America/Bogota`.
-  3. **Backend de Reportes Contables ([src/app/api/admin/caja/reports/route.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/api/admin/caja/reports/route.ts)):**
-     - Filtros de reportes por día y personalizados adaptados al ciclo de 24 horas de Colombia.
-- **Certificación Técnica:**
-  - `npm run build`: Compilación exitosa con **código de salida 0** en las 26 rutas del sistema.
-
-### Hito 82: Implementación del Rol Super Admin (Dueño) y Dashboard Ejecutivo Móvil
-- **Requerimiento:**
-  1. Estructurar un nuevo rol `SUPER_ADMIN` exclusivo para el dueño del negocio con credenciales dedicadas (`Superadmin` / `123456`).
-  2. Al iniciar sesión con dicho rol, redirigir automáticamente al nuevo Dashboard Ejecutivo Móvil (`/admin/owner`).
-  3. Proporcionar monitoreo financiero y operativo en tiempo real desde el celular (modo seguro de solo lectura sin riesgo de alterar la caja física).
-  4. Proveer módulo exclusivo de gestión de personal (cajeros, meseros, PINes de 4 dígitos y clave maestra de auditoría) y consulta de bitácora forense de seguridad.
-- **Solución Implementada:**
-  1. **Usuario y Rol en Supabase PostgreSQL:**
-     - Usuario `Superadmin` registrado con `role: "SUPER_ADMIN"` y contraseña cifrada con bcrypt.
-     - Separación de responsabilidades: el cajero operativo mantiene rol `ADMIN` (opera la caja física y mesas), mientras que el dueño tiene `SUPER_ADMIN` (supervisión ejecutiva remota y administración de personal).
-  2. **APIs RESTful de Backend:**
-     - `GET /api/admin/owner/stats`: Consolida en tiempo real las ventas de hoy (efectivo, digital, total), gastos operativos (efectivo, digital, total), arqueo de efectivo en cajón, utilidad neta en vivo, mesas ocupadas/libres, total en comensales y feeds de últimos cobros y egresos.
-     - `GET / POST / PATCH / DELETE /api/admin/owner/staff`: CRUD completo para creación de cajeros, cambio de contraseñas de usuarios, activación/desactivación de meseros, cambio de PIN de meseros y actualización del PIN maestro de auditoría de 4 dígitos.
-  3. **Dashboard Ejecutivo Móvil ([src/components/admin/OwnerDashboardView.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/OwnerDashboardView.tsx), [src/app/admin/owner/page.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/admin/owner/page.tsx)):**
-     - **Pestaña 1 (Finanzas & En Vivo):** Tarjetas KPI maestras (Ventas hoy, Efectivo en cajón, Gastos hoy, Utilidad Neta en vivo), tarjeta del estado del salón en tiempo real y feeds cronológicos de cobros y gastos con actualización cada 20 segundos y botón manual de refresco.
-     - **Pestaña 2 (Personal & Accesos):** Gestión de cuentas de cajeros, meseros de salón con sus PINes y PIN maestro de auditoría con modales interactivos.
-     - **Pestaña 3 (Auditoría & Seguridad):** Visualización de la bitácora inmutable de eventos críticos.
-  4. **Navegación y Autenticación:**
-     - `src/app/admin/login/page.tsx`: Redirección inteligente. Al iniciar sesión con `SUPER_ADMIN` abre directamente `/admin/owner`. Si es `ADMIN` abre `/admin/dashboard`.
-     - `AdminNavSidebar.tsx` y `AdminMobileDrawer.tsx`: Enlace destacado `👑 Panel del Dueño` (`/admin/owner`).
-- **Certificación Técnica:**
-  - `npm run build`: Compilación exitosa con **código de salida 0** en las 27 rutas estáticas y dinámicas.
-
-### Hito 83: Menú Exclusivo y Simplificado a 3 Pestañas para el Super Admin
-- **Requerimiento:**
-  1. El usuario confirmó que le agrada plenamente todo el contenido mostrado en el **Panel Ejecutivo del Dueño (Super Admin)**.
-  2. En el rol `SUPER_ADMIN` se debían eliminar todas las opciones operativas innecesarias (no debe haber Barra rápida, ni Crear platos, ni Categorías, ni Códigos QR, ni Mesas).
-  3. Al Super Admin únicamente le interesa la contabilidad y movimientos diarios del negocio.
-  4. Su menú debe componerse **estricta y exclusivamente de 3 pestañas**:
-     - 👑 **Panel Ejecutivo del Dueño** (`/admin/owner`)
-     - 💵 **Caja & Contabilidad** (`/admin/caja`)
-     - ⚙️ **Ajustes Generales del Asadero** (`/admin/settings`)
-- **Solución Implementada:**
-  1. **Detección Dinámica de Rol en Shell ([src/components/admin/AdminShell.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminShell.tsx)):**
-     - Consulta al montar `/api/admin/auth/me` para obtener el rol del usuario conectado (`userRole`).
-     - Si es `SUPER_ADMIN`, se oculta completamente el cajón desplegable lateral de Barra Rápida (`AdminBarraDrawer`).
-     - Propaga la propiedad `userRole` hacia los componentes de navegación.
-  2. **Barra Lateral de Escritorio ([src/components/admin/AdminNavSidebar.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminNavSidebar.tsx)):**
-     - Si `userRole === "SUPER_ADMIN"`, muestra únicamente las 3 opciones solicitadas y un distintivo de cabecera *"SUPER ADMIN • DUEÑO"*.
-  3. **Menú Desplegable Táctil ([src/components/admin/AdminMobileDrawer.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminMobileDrawer.tsx)):**
-     - Si `userRole === "SUPER_ADMIN"`, el cajón solo despliega las 3 pestañas ejecutivas, suprimiendo platos, categorías, mesas, barra rápida y códigos QR.
-  4. **Barra Inferior Móvil ([src/components/admin/AdminBottomBar.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminBottomBar.tsx)):**
-     - Si `userRole === "SUPER_ADMIN"`, renderiza una barra minimalista y ergonómica de 3 accesos directos (👑 Dueño, 💵 Caja, ⚙️ Ajustes), eliminando el botón central flotante (+) de agregar platos.
-- **Certificación Técnica:**
-  - `npm run build`: Compilación exitosa con **código de salida 0** en las 27 rutas.
-
-
-
 ### Hito 76: Rediseño del Panel de Cobro y Comanda de Mesas en Disposición de Dos Columnas (Fiel a Referencia Visual)
 - **Fecha:** 24 de Noviembre de 2026
 - **Archivos Modificados:**
@@ -1657,75 +1362,6 @@ Los datos iniciales se extrajeron fielmente de la carta plastificada real del re
 - **Certificación Técnica:**
   - `npm run build`: Compilación exitosa con **código de salida 0** en las 26 rutas estáticas y dinámicas.
 
-### Hito 81: Unificación y Sincronización Estricta de la Zona Horaria de Colombia (America/Bogota, UTC-5)
-- **Diagnóstico del Desfase Horario:**
-  1. El usuario abrió caja a las 11:28 a.m. (hora local Colombia), y en la base de datos Supabase el timestamp UTC se guardó correctamente como `16:28:33.636Z`.
-  2. Sin embargo, en el frontend se utilizaban métodos como `.toLocaleString()` y `.toLocaleTimeString()` sin especificar `timeZone: "America/Bogota"`, provocando que en navegadores o dispositivos configurados con otra zona horaria se mostraran desfases de hasta 5 horas.
-  3. Adicionalmente, el turno activo de caja aún no había sido liquidado, por lo que el botón "Tirilla" en la sección de historial abría el turno previo (cerrado durante la madrugada).
-  4. En la cabecera principal de la caja no se informaba explícitamente la hora de apertura del turno activo.
-- **Solución Implementada:**
-  1. **Utilidades Centralizadas de Fecha y Hora ([src/lib/formatters.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/lib/formatters.ts)):**
-     - Constante `BOGOTA_TIMEZONE = "America/Bogota"`.
-     - `formatDateTime(date)`: Formato completo en español colombiano (ej: `24/11/2026, 11:28 a. m.`).
-     - `formatTime(date)`: Formato de hora en 12h con indicador am/pm (ej: `11:28 a. m.`).
-     - `formatDate(date)`: Formato de fecha estándar (ej: `24/11/2026`).
-     - `getBogotaDayBounds(dateStr)`: Calcula con exactitud matemática el inicio (`05:00:00 UTC`) y fin (`04:59:59.999 UTC del día siguiente`) del día en Colombia, protegiendo las ventas nocturnas en los reportes de Vercel.
-  2. **Actualización Integral de Módulos ([src/components/admin/AdminCajaView.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminCajaView.tsx), [src/app/admin/tables/page.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/admin/tables/page.tsx), [src/components/admin/AdminBarraView.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminBarraView.tsx), [src/app/waiter/page.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/waiter/page.tsx)):**
-     - Cabecera de Caja: Muestra claramente `Abierto por LUIS MARTINEZ a las 11:28 a. m. (24/11/2026) • Base inicial: $262.000`.
-     - Tirilla de Cierre y Liquidación (pantalla, archivo `.txt`, WhatsApp): Fechas y horas de apertura y cierre fijadas estrictamente en horario de Colombia.
-     - Historial de turnos liquidados, ventas de mesas, comandas de barra y bitácora de auditoría 100% sincronizados con `America/Bogota`.
-  3. **Backend de Reportes Contables ([src/app/api/admin/caja/reports/route.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/api/admin/caja/reports/route.ts)):**
-     - Filtros de reportes por día y personalizados adaptados al ciclo de 24 horas de Colombia.
-- **Certificación Técnica:**
-  - `npm run build`: Compilación exitosa con **código de salida 0** en las 26 rutas del sistema.
-
-### Hito 82: Implementación del Rol Super Admin (Dueño) y Dashboard Ejecutivo Móvil
-- **Requerimiento:**
-  1. Estructurar un nuevo rol `SUPER_ADMIN` exclusivo para el dueño del negocio con credenciales dedicadas (`Superadmin` / `123456`).
-  2. Al iniciar sesión con dicho rol, redirigir automáticamente al nuevo Dashboard Ejecutivo Móvil (`/admin/owner`).
-  3. Proporcionar monitoreo financiero y operativo en tiempo real desde el celular (modo seguro de solo lectura sin riesgo de alterar la caja física).
-  4. Proveer módulo exclusivo de gestión de personal (cajeros, meseros, PINes de 4 dígitos y clave maestra de auditoría) y consulta de bitácora forense de seguridad.
-- **Solución Implementada:**
-  1. **Usuario y Rol en Supabase PostgreSQL:**
-     - Usuario `Superadmin` registrado con `role: "SUPER_ADMIN"` y contraseña cifrada con bcrypt.
-     - Separación de responsabilidades: el cajero operativo mantiene rol `ADMIN` (opera la caja física y mesas), mientras que el dueño tiene `SUPER_ADMIN` (supervisión ejecutiva remota y administración de personal).
-  2. **APIs RESTful de Backend:**
-     - `GET /api/admin/owner/stats`: Consolida en tiempo real las ventas de hoy (efectivo, digital, total), gastos operativos (efectivo, digital, total), arqueo de efectivo en cajón, utilidad neta en vivo, mesas ocupadas/libres, total en comensales y feeds de últimos cobros y egresos.
-     - `GET / POST / PATCH / DELETE /api/admin/owner/staff`: CRUD completo para creación de cajeros, cambio de contraseñas de usuarios, activación/desactivación de meseros, cambio de PIN de meseros y actualización del PIN maestro de auditoría de 4 dígitos.
-  3. **Dashboard Ejecutivo Móvil ([src/components/admin/OwnerDashboardView.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/OwnerDashboardView.tsx), [src/app/admin/owner/page.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/admin/owner/page.tsx)):**
-     - **Pestaña 1 (Finanzas & En Vivo):** Tarjetas KPI maestras (Ventas hoy, Efectivo en cajón, Gastos hoy, Utilidad Neta en vivo), tarjeta del estado del salón en tiempo real y feeds cronológicos de cobros y gastos con actualización cada 20 segundos y botón manual de refresco.
-     - **Pestaña 2 (Personal & Accesos):** Gestión de cuentas de cajeros, meseros de salón con sus PINes y PIN maestro de auditoría con modales interactivos.
-     - **Pestaña 3 (Auditoría & Seguridad):** Visualización de la bitácora inmutable de eventos críticos.
-  4. **Navegación y Autenticación:**
-     - `src/app/admin/login/page.tsx`: Redirección inteligente. Al iniciar sesión con `SUPER_ADMIN` abre directamente `/admin/owner`. Si es `ADMIN` abre `/admin/dashboard`.
-     - `AdminNavSidebar.tsx` y `AdminMobileDrawer.tsx`: Enlace destacado `👑 Panel del Dueño` (`/admin/owner`).
-- **Certificación Técnica:**
-  - `npm run build`: Compilación exitosa con **código de salida 0** en las 27 rutas estáticas y dinámicas.
-
-### Hito 83: Menú Exclusivo y Simplificado a 3 Pestañas para el Super Admin
-- **Requerimiento:**
-  1. El usuario confirmó que le agrada plenamente todo el contenido mostrado en el **Panel Ejecutivo del Dueño (Super Admin)**.
-  2. En el rol `SUPER_ADMIN` se debían eliminar todas las opciones operativas innecesarias (no debe haber Barra rápida, ni Crear platos, ni Categorías, ni Códigos QR, ni Mesas).
-  3. Al Super Admin únicamente le interesa la contabilidad y movimientos diarios del negocio.
-  4. Su menú debe componerse **estricta y exclusivamente de 3 pestañas**:
-     - 👑 **Panel Ejecutivo del Dueño** (`/admin/owner`)
-     - 💵 **Caja & Contabilidad** (`/admin/caja`)
-     - ⚙️ **Ajustes Generales del Asadero** (`/admin/settings`)
-- **Solución Implementada:**
-  1. **Detección Dinámica de Rol en Shell ([src/components/admin/AdminShell.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminShell.tsx)):**
-     - Consulta al montar `/api/admin/auth/me` para obtener el rol del usuario conectado (`userRole`).
-     - Si es `SUPER_ADMIN`, se oculta completamente el cajón desplegable lateral de Barra Rápida (`AdminBarraDrawer`).
-     - Propaga la propiedad `userRole` hacia los componentes de navegación.
-  2. **Barra Lateral de Escritorio ([src/components/admin/AdminNavSidebar.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminNavSidebar.tsx)):**
-     - Si `userRole === "SUPER_ADMIN"`, muestra únicamente las 3 opciones solicitadas y un distintivo de cabecera *"SUPER ADMIN • DUEÑO"*.
-  3. **Menú Desplegable Táctil ([src/components/admin/AdminMobileDrawer.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminMobileDrawer.tsx)):**
-     - Si `userRole === "SUPER_ADMIN"`, el cajón solo despliega las 3 pestañas ejecutivas, suprimiendo platos, categorías, mesas, barra rápida y códigos QR.
-  4. **Barra Inferior Móvil ([src/components/admin/AdminBottomBar.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminBottomBar.tsx)):**
-     - Si `userRole === "SUPER_ADMIN"`, renderiza una barra minimalista y ergonómica de 3 accesos directos (👑 Dueño, 💵 Caja, ⚙️ Ajustes), eliminando el botón central flotante (+) de agregar platos.
-- **Certificación Técnica:**
-  - `npm run build`: Compilación exitosa con **código de salida 0** en las 27 rutas.
-
-
 ### Hito 77: Suite Integral de Pruebas de Rendimiento, Estrés y Concurrencia Multimodular
 - **Fecha:** 24 de Noviembre de 2026
 - **Archivos Modificados:**
@@ -1780,7 +1416,7 @@ Los datos iniciales se extrajeron fielmente de la carta plastificada real del re
 - **Fecha:** 24 de Noviembre de 2026
 - **Archivos Modificados:**
   - [src/app/api/admin/caja/shift/route.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/api/admin/caja/shift/route.ts)
-  - [src/components/admin/AdminCajaView.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components\admin\AdminCajaView.tsx)
+  - [src/components/admin/AdminCajaView.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminCajaView.tsx)
   - [DOCUMENTO_DE_SEGUIMIENTO.md](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/DOCUMENTO_DE_SEGUIMIENTO.md)
 - **Alcance y Cambios Realizados:**
   1. **Desglose Exhaustivo de Gastos en la Tirilla Térmica:**
@@ -1799,53 +1435,6 @@ Los datos iniciales se extrajeron fielmente de la carta plastificada real del re
      - En [src/app/api/admin/caja/shift/route.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/api/admin/caja/shift/route.ts), el listado de turnos recientes (`recentClosedShifts`) ahora incluye la relación completa de gastos (`expenses`) ordenados cronológicamente, permitiendo ver la tirilla histórica con sus gastos en cualquier momento.
 - **Certificación Técnica:**
   - `npm run build`: Compilación exitosa con **código de salida 0** en las 26 rutas del sistema.
-
-### Hito 82: Implementación del Rol Super Admin (Dueño) y Dashboard Ejecutivo Móvil
-- **Requerimiento:**
-  1. Estructurar un nuevo rol `SUPER_ADMIN` exclusivo para el dueño del negocio con credenciales dedicadas (`Superadmin` / `123456`).
-  2. Al iniciar sesión con dicho rol, redirigir automáticamente al nuevo Dashboard Ejecutivo Móvil (`/admin/owner`).
-  3. Proporcionar monitoreo financiero y operativo en tiempo real desde el celular (modo seguro de solo lectura sin riesgo de alterar la caja física).
-  4. Proveer módulo exclusivo de gestión de personal (cajeros, meseros, PINes de 4 dígitos y clave maestra de auditoría) y consulta de bitácora forense de seguridad.
-- **Solución Implementada:**
-  1. **Usuario y Rol en Supabase PostgreSQL:**
-     - Usuario `Superadmin` registrado con `role: "SUPER_ADMIN"` y contraseña cifrada con bcrypt.
-     - Separación de responsabilidades: el cajero operativo mantiene rol `ADMIN` (opera la caja física y mesas), mientras que el dueño tiene `SUPER_ADMIN` (supervisión ejecutiva remota y administración de personal).
-  2. **APIs RESTful de Backend:**
-     - `GET /api/admin/owner/stats`: Consolida en tiempo real las ventas de hoy (efectivo, digital, total), gastos operativos (efectivo, digital, total), arqueo de efectivo en cajón, utilidad neta en vivo, mesas ocupadas/libres, total en comensales y feeds de últimos cobros y egresos.
-     - `GET / POST / PATCH / DELETE /api/admin/owner/staff`: CRUD completo para creación de cajeros, cambio de contraseñas de usuarios, activación/desactivación de meseros, cambio de PIN de meseros y actualización del PIN maestro de auditoría de 4 dígitos.
-  3. **Dashboard Ejecutivo Móvil ([src/components/admin/OwnerDashboardView.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/OwnerDashboardView.tsx), [src/app/admin/owner/page.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/admin/owner/page.tsx)):**
-     - **Pestaña 1 (Finanzas & En Vivo):** Tarjetas KPI maestras (Ventas hoy, Efectivo en cajón, Gastos hoy, Utilidad Neta en vivo), tarjeta del estado del salón en tiempo real y feeds cronológicos de cobros y gastos con actualización cada 20 segundos y botón manual de refresco.
-     - **Pestaña 2 (Personal & Accesos):** Gestión de cuentas de cajeros, meseros de salón con sus PINes y PIN maestro de auditoría con modales interactivos.
-     - **Pestaña 3 (Auditoría & Seguridad):** Visualización de la bitácora inmutable de eventos críticos.
-  4. **Navegación y Autenticación:**
-     - `src/app/admin/login/page.tsx`: Redirección inteligente. Al iniciar sesión con `SUPER_ADMIN` abre directamente `/admin/owner`. Si es `ADMIN` abre `/admin/dashboard`.
-     - `AdminNavSidebar.tsx` y `AdminMobileDrawer.tsx`: Enlace destacado `👑 Panel del Dueño` (`/admin/owner`).
-- **Certificación Técnica:**
-  - `npm run build`: Compilación exitosa con **código de salida 0** en las 27 rutas estáticas y dinámicas.
-
-### Hito 83: Menú Exclusivo y Simplificado a 3 Pestañas para el Super Admin
-- **Requerimiento:**
-  1. El usuario confirmó que le agrada plenamente todo el contenido mostrado en el **Panel Ejecutivo del Dueño (Super Admin)**.
-  2. En el rol `SUPER_ADMIN` se debían eliminar todas las opciones operativas innecesarias (no debe haber Barra rápida, ni Crear platos, ni Categorías, ni Códigos QR, ni Mesas).
-  3. Al Super Admin únicamente le interesa la contabilidad y movimientos diarios del negocio.
-  4. Su menú debe componerse **estricta y exclusivamente de 3 pestañas**:
-     - 👑 **Panel Ejecutivo del Dueño** (`/admin/owner`)
-     - 💵 **Caja & Contabilidad** (`/admin/caja`)
-     - ⚙️ **Ajustes Generales del Asadero** (`/admin/settings`)
-- **Solución Implementada:**
-  1. **Detección Dinámica de Rol en Shell ([src/components/admin/AdminShell.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminShell.tsx)):**
-     - Consulta al montar `/api/admin/auth/me` para obtener el rol del usuario conectado (`userRole`).
-     - Si es `SUPER_ADMIN`, se oculta completamente el cajón desplegable lateral de Barra Rápida (`AdminBarraDrawer`).
-     - Propaga la propiedad `userRole` hacia los componentes de navegación.
-  2. **Barra Lateral de Escritorio ([src/components/admin/AdminNavSidebar.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminNavSidebar.tsx)):**
-     - Si `userRole === "SUPER_ADMIN"`, muestra únicamente las 3 opciones solicitadas y un distintivo de cabecera *"SUPER ADMIN • DUEÑO"*.
-  3. **Menú Desplegable Táctil ([src/components/admin/AdminMobileDrawer.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminMobileDrawer.tsx)):**
-     - Si `userRole === "SUPER_ADMIN"`, el cajón solo despliega las 3 pestañas ejecutivas, suprimiendo platos, categorías, mesas, barra rápida y códigos QR.
-  4. **Barra Inferior Móvil ([src/components/admin/AdminBottomBar.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminBottomBar.tsx)):**
-     - Si `userRole === "SUPER_ADMIN"`, renderiza una barra minimalista y ergonómica de 3 accesos directos (👑 Dueño, 💵 Caja, ⚙️ Ajustes), eliminando el botón central flotante (+) de agregar platos.
-- **Certificación Técnica:**
-  - `npm run build`: Compilación exitosa con **código de salida 0** en las 27 rutas.
-
 
 ### Hito 80: Registro de Base Dejada para Próximo Turno, Efectivo Retirado y Cálculo Automático de Base con Caja Cerrada
 - **Requerimiento:**
@@ -1903,13 +1492,13 @@ Los datos iniciales se extrajeron fielmente de la carta plastificada real del re
 
 ### Hito 82: Implementación del Rol Super Admin (Dueño) y Dashboard Ejecutivo Móvil
 - **Requerimiento:**
-  1. Estructurar un nuevo rol `SUPER_ADMIN` exclusivo para el dueño del negocio con credenciales dedicadas (`Superadmin` / `123456`).
+  1. Estructurar un nuevo rol `SUPER_ADMIN` exclusivo para el dueño del negocio con credenciales gestionadas en base de datos (`role: "SUPER_ADMIN"`).
   2. Al iniciar sesión con dicho rol, redirigir automáticamente al nuevo Dashboard Ejecutivo Móvil (`/admin/owner`).
   3. Proporcionar monitoreo financiero y operativo en tiempo real desde el celular (modo seguro de solo lectura sin riesgo de alterar la caja física).
   4. Proveer módulo exclusivo de gestión de personal (cajeros, meseros, PINes de 4 dígitos y clave maestra de auditoría) y consulta de bitácora forense de seguridad.
 - **Solución Implementada:**
   1. **Usuario y Rol en Supabase PostgreSQL:**
-     - Usuario `Superadmin` registrado con `role: "SUPER_ADMIN"` y contraseña cifrada con bcrypt.
+     - Usuario dueño registrado con `role: "SUPER_ADMIN"` y contraseña cifrada con bcrypt.
      - Separación de responsabilidades: el cajero operativo mantiene rol `ADMIN` (opera la caja física y mesas), mientras que el dueño tiene `SUPER_ADMIN` (supervisión ejecutiva remota y administración de personal).
   2. **APIs RESTful de Backend:**
      - `GET /api/admin/owner/stats`: Consolida en tiempo real las ventas de hoy (efectivo, digital, total), gastos operativos (efectivo, digital, total), arqueo de efectivo en cajón, utilidad neta en vivo, mesas ocupadas/libres, total en comensales y feeds de últimos cobros y egresos.
@@ -1923,31 +1512,6 @@ Los datos iniciales se extrajeron fielmente de la carta plastificada real del re
      - `AdminNavSidebar.tsx` y `AdminMobileDrawer.tsx`: Enlace destacado `👑 Panel del Dueño` (`/admin/owner`).
 - **Certificación Técnica:**
   - `npm run build`: Compilación exitosa con **código de salida 0** en las 27 rutas estáticas y dinámicas.
-
-### Hito 83: Menú Exclusivo y Simplificado a 3 Pestañas para el Super Admin
-- **Requerimiento:**
-  1. El usuario confirmó que le agrada plenamente todo el contenido mostrado en el **Panel Ejecutivo del Dueño (Super Admin)**.
-  2. En el rol `SUPER_ADMIN` se debían eliminar todas las opciones operativas innecesarias (no debe haber Barra rápida, ni Crear platos, ni Categorías, ni Códigos QR, ni Mesas).
-  3. Al Super Admin únicamente le interesa la contabilidad y movimientos diarios del negocio.
-  4. Su menú debe componerse **estricta y exclusivamente de 3 pestañas**:
-     - 👑 **Panel Ejecutivo del Dueño** (`/admin/owner`)
-     - 💵 **Caja & Contabilidad** (`/admin/caja`)
-     - ⚙️ **Ajustes Generales del Asadero** (`/admin/settings`)
-- **Solución Implementada:**
-  1. **Detección Dinámica de Rol en Shell ([src/components/admin/AdminShell.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminShell.tsx)):**
-     - Consulta al montar `/api/admin/auth/me` para obtener el rol del usuario conectado (`userRole`).
-     - Si es `SUPER_ADMIN`, se oculta completamente el cajón desplegable lateral de Barra Rápida (`AdminBarraDrawer`).
-     - Propaga la propiedad `userRole` hacia los componentes de navegación.
-  2. **Barra Lateral de Escritorio ([src/components/admin/AdminNavSidebar.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminNavSidebar.tsx)):**
-     - Si `userRole === "SUPER_ADMIN"`, muestra únicamente las 3 opciones solicitadas y un distintivo de cabecera *"SUPER ADMIN • DUEÑO"*.
-  3. **Menú Desplegable Táctil ([src/components/admin/AdminMobileDrawer.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminMobileDrawer.tsx)):**
-     - Si `userRole === "SUPER_ADMIN"`, el cajón solo despliega las 3 pestañas ejecutivas, suprimiendo platos, categorías, mesas, barra rápida y códigos QR.
-  4. **Barra Inferior Móvil ([src/components/admin/AdminBottomBar.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminBottomBar.tsx)):**
-     - Si `userRole === "SUPER_ADMIN"`, renderiza una barra minimalista y ergonómica de 3 accesos directos (👑 Dueño, 💵 Caja, ⚙️ Ajustes), eliminando el botón central flotante (+) de agregar platos.
-- **Certificación Técnica:**
-  - `npm run build`: Compilación exitosa con **código de salida 0** en las 27 rutas.
-
-
 
 ### Hito 83: Menú Exclusivo y Simplificado a 3 Pestañas para el Super Admin
 - **Requerimiento:**
@@ -2182,26 +1746,6 @@ Los datos iniciales se extrajeron fielmente de la carta plastificada real del re
 
 ---
 
-### Hito 97: Corrección de Zona Horaria en Fechas por Defecto (America/Bogota UTC-5)
-- **Fecha:** 25 de Noviembre de 2026
-- **Archivos Modificados:**
-  - [src/lib/formatters.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/lib/formatters.ts)
-  - [src/components/admin/AdminCajaView.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminCajaView.tsx)
-  - [src/lib/ticket-image-generator.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/lib/ticket-image-generator.ts)
-  - [DOCUMENTO_DE_SEGUIMIENTO.md](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/DOCUMENTO_DE_SEGUIMIENTO.md)
-- **Alcance y Cambios Realizados:**
-  1. **Solución al Salto Prematuro de Fecha en UTC:**
-     - Se identificó que `new Date().toISOString().split("T")[0]` tomaba el huso horario UTC (GMT+0), provocando que a partir de las 7:00 p.m. en Colombia los filtros de fecha aparecieran automáticamente con la fecha de mañana.
-     - Se creó e implementó `getBogotaDateString()` en [src/lib/formatters.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/lib/formatters.ts) con formato `en-CA` anclado a `America/Bogota` (UTC-5), garantizando que siempre se inicialice con la fecha real actual de Colombia sin importar la hora del día.
-  2. **Estandarización en Todos los Filtros de Caja & Contabilidad:**
-     - Filtro del Libro de Gastos (`expenseCustomDate`, `expenseStartDate`, `expenseEndDate`).
-     - Filtro del Histórico & Reportes Contables (`customDate`, `customStartDate`, `customEndDate`).
-     - Diálogo de limpieza de registros y nombres de archivos de tirilla de liquidación.
-- **Certificación Técnica:**
-  - `npm run build`: Compilación exitosa con **código de salida 0** en las 26 rutas del sistema.
-
----
-
 ### Hito 96: Implementación de Filtrado por Período en el Libro de Gastos (Día, Semana, Mes, Año, Personalizado)
 - **Fecha:** 25 de Noviembre de 2026
 - **Archivos Modificados:**
@@ -2227,69 +1771,115 @@ Los datos iniciales se extrajeron fielmente de la carta plastificada real del re
 
 ---
 
+### Hito 97: Corrección de Zona Horaria en Fechas por Defecto (America/Bogota UTC-5)
+- **Fecha:** 25 de Noviembre de 2026
+- **Archivos Modificados:**
+  - [src/lib/formatters.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/lib/formatters.ts)
+  - [src/components/admin/AdminCajaView.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminCajaView.tsx)
+  - [src/lib/ticket-image-generator.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/lib/ticket-image-generator.ts)
+  - [DOCUMENTO_DE_SEGUIMIENTO.md](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/DOCUMENTO_DE_SEGUIMIENTO.md)
+- **Alcance y Cambios Realizados:**
+  1. **Solución al Salto Prematuro de Fecha en UTC:**
+     - Se identificó que `new Date().toISOString().split("T")[0]` tomaba el huso horario UTC (GMT+0), provocando que a partir de las 7:00 p.m. en Colombia los filtros de fecha aparecieran automáticamente con la fecha de mañana.
+     - Se creó e implementó `getBogotaDateString()` en [src/lib/formatters.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/lib/formatters.ts) con formato `en-CA` anclado a `America/Bogota` (UTC-5), garantizando que siempre se inicialice con la fecha real actual de Colombia sin importar la hora del día.
+  2. **Estandarización en Todos los Filtros de Caja & Contabilidad:**
+     - Filtro del Libro de Gastos (`expenseCustomDate`, `expenseStartDate`, `expenseEndDate`).
+     - Filtro del Histórico & Reportes Contables (`customDate`, `customStartDate`, `customEndDate`).
+     - Diálogo de limpieza de registros y nombres de archivos de tirilla de liquidación.
+- **Certificación Técnica:**
+  - `npm run build`: Compilación exitosa con **código de salida 0** en las 26 rutas del sistema.
+
+---
+
+### Hito 98: Auditoría Quirúrgica Integral y Endurecimiento Técnico (Fases 1, 2 y 3)
+- **Fecha:** 26 de Noviembre de 2026
+- **Archivos Modificados / Saneados:**
+  - [src/app/api/admin/audit/actions/route.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/api/admin/audit/actions/route.ts)
+  - [src/app/api/tables/[sessionId]/deliver/route.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/api/tables/%5BsessionId%5D/deliver/route.ts)
+  - [src/app/api/admin/settings/route.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/api/admin/settings/route.ts)
+  - [src/app/api/admin/tables/route.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/api/admin/tables/route.ts), [src/app/api/admin/tables/[id]/route.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/api/admin/tables/%5Bid%5D/route.ts) y [src/app/api/admin/owner/stats/route.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/api/admin/owner/stats/route.ts)
+  - [src/lib/admin-auth-check.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/lib/admin-auth-check.ts), [src/components/admin/AdminCajaView.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminCajaView.tsx) y [src/components/admin/caja/CajaReportsTab.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/caja/CajaReportsTab.tsx)
+  - [src/components/admin/AdminBarraView.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/admin/AdminBarraView.tsx), [src/app/menu/page.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/menu/page.tsx), [src/components/public/PublicMenuClient.tsx](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/components/public/PublicMenuClient.tsx) y [src/app/api/public/promo-modal/route.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/api/public/promo-modal/route.ts)
+  - [src/app/api/admin/auth/logout/route.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/src/app/api/admin/auth/logout/route.ts), [next.config.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/next.config.ts), [prisma/schema.prisma](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/prisma/schema.prisma), [package.json](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/package.json), [scripts/stress-test.ts](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/scripts/stress-test.ts), [README.md](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/README.md) y [documentacion_tecnica_menu_y_dashboard.md](file:///c:/Users/liber/OneDrive/Desktop/APP_WEB_ASADERO_RESTAURANTE/documentacion_tecnica_menu_y_dashboard.md)
+- **Alcance y Cambios Realizados:**
+  1. **Fase 1 (Integridad Transaccional, Mesas y Control de Acceso):**
+     - `REACTIVATE_SESSION` ahora adquiere `pg_advisory_xact_lock` por mesa y rechaza HTTP `409` si existe otra comanda activa en el mismo `tableNumber`; `EDIT_PAYMENT_METHOD` bloquea cuentas anuladas/impagas y limpia `cashPaid`/`cashChange` cuando ya no aplica efectivo.
+     - `/api/tables/[sessionId]/deliver` opera con lock transaccional por mesa, rechaza sesiones `CANCELLED` y marca como entregados únicamente ítems `CONFIRMED`.
+     - `/api/admin/settings` consulta al usuario exacto por `session.userId`, restringe cambios de `adminPin` a `SUPER_ADMIN` y valida unicidad de username.
+     - CRUD de mesas y KPIs del Dueño unificaron estado activo (`status: { notIn: ["CLOSED", "CANCELLED"] }`) y conteo real sobre `RestaurantTable` activas.
+     - `verifyAdminAuthorization` exige contraseña de `SUPER_ADMIN` o PIN maestro cuando ya existen en BD, y Caja oculta `"Limpiar Historial / Pruebas"` si el usuario no es `SUPER_ADMIN`.
+  2. **Fase 2 (UI Operativa, Carta QR y Caché):**
+     - `AdminBarraView` permite `$ 0` en efectivo dentro de pagos mixtos, reinicia `mixedCashOverride` en `clearCart()` y muestra resultados completos al buscar/filtrar por categoría.
+     - `/menu` SSR incluye `logoUrl`, `headerImages`, `headerTagline` y `headerDescription`; `PublicMenuClient` prioriza el retorno de pestaña antes que categoría en `popstate` y maneja fallos de `clipboard.writeText`; `/api/public/promo-modal` usa `unstable_cache` con tag `"public-menu"` y `Cache-Control: no-store, must-revalidate`.
+  3. **Fase 3 (Higiene, CSP y Documentación):**
+     - Retiradas las dependencias sin uso (`jsonwebtoken`, `@types/jsonwebtoken`) y 5 SVGs de plantilla en `public/`; homologado el borrado explícito de cookie en `/api/admin/auth/logout`; acotado `connect-src 'self'` en `next.config.ts`; actualizado comentario de `User.role` en `schema.prisma`, autenticación en `scripts/stress-test.ts` y documentación oficial (`README.md` y `documentacion_tecnica_menu_y_dashboard.md`).
+
+---
+
 ## 📁 5. Estructura de Archivos Clave del Proyecto
 
 ```text
 APP_WEB_ASADERO_RESTAURANTE/
 ├── prisma/
-│   ├── dev.db                        # Base de datos SQLite local
-│   ├── schema.prisma                 # Modelos de datos (User, Category, Dish, Portion, PromotionalModal)
+│   ├── migrations/                   # Migraciones versionadas de PostgreSQL (Prisma Migrate)
+│   ├── schema.prisma                 # Modelos (User, Waiter, Category, Dish, Portion, RestaurantTable, TableSession, OrderItem, CashShift, Expense, AuditLog, BarraConfig, PromotionalModal, RestaurantSettings)
 │   └── seed.ts                       # Script de siembra con el menú real de Pío Pío
 ├── public/
 │   ├── logo-pio-pio.png              # Logotipo oficial del asadero
-│   ├── manifest.json                 # Manifiesto PWA para instalación en móviles
-│   ├── sw.js                         # Service Worker para funcionamiento offline
-│   └── uploads/                      # Directorio de fotos subidas desde el panel
+│   ├── manifest.json                 # Manifiesto PWA base
+│   ├── manifest-admin.json           # Manifiesto PWA para Panel Administrativo
+│   ├── manifest-menu.json            # Manifiesto PWA para Carta Digital
+│   ├── manifest-waiter.json          # Manifiesto PWA para App de Meseros
+│   ├── sw.js                         # Service Worker para instalación PWA y caché estático seguro
+│   └── uploads/                      # Directorio base de uploads estáticos (.gitkeep)
+├── scripts/                          # Utilidades operativas y pruebas de carga/estrés
 ├── src/
 │   ├── app/
 │   │   ├── layout.tsx                # Layout raíz (Fuentes, Sonner, Metadatos PWA)
-│   │   ├── page.tsx                  # Entrada a la Carta Digital (Carga dinámica con ssr: false)
-│   │   ├── globals.css               # Estilos globales y reglas de Tailwind
-│   │   ├── admin/                    # Módulo Privado del Panel Administrativo
-│   │   │   ├── layout.tsx            # Shell administrativo con Sidebar y Drawer móvil
-│   │   │   ├── login/page.tsx        # Login con credenciales de Pío Pío
+│   │   ├── page.tsx                  # Entrada raíz (redirección del lado servidor)
+│   │   ├── globals.css               # Estilos globales y reglas de Tailwind CSS v4
+│   │   ├── menu/                     # Carta Digital pública para comensales (/menu)
+│   │   ├── waiter/                   # App móvil para Meseros (/waiter)
+│   │   ├── admin/                    # Módulo Privado del Panel Administrativo y Dueño
+│   │   │   ├── layout.tsx            # Shell administrativo con Sidebar, BottomBar y Drawer móvil
+│   │   │   ├── login/page.tsx        # Login con credenciales y separación de roles
 │   │   │   ├── dashboard/page.tsx    # Métricas y switches rápidos de disponibilidad
-│   │   │   ├── dishes/page.tsx       # Listado de platos, buscador y filtros
-│   │   │   ├── dishes/new/page.tsx   # Creador de plato con subida de imagen
-│   │   │   ├── dishes/[id]/page.tsx  # Editor de plato existente
+│   │   │   ├── barra/page.tsx        # Vista dedicada de Barra Rápida
+│   │   │   ├── tables/page.tsx       # Salón de mesas, comandas, cobro y meseros
+│   │   │   ├── caja/page.tsx         # Caja & Contabilidad, arqueos, gastos y liquidación
+│   │   │   ├── owner/page.tsx        # Panel Ejecutivo del Dueño (SUPER_ADMIN)
+│   │   │   ├── dishes/page.tsx       # Listado, creación y edición de platos
 │   │   │   ├── categories/page.tsx   # CRUD y reordenamiento de categorías
 │   │   │   ├── promo-modal/page.tsx  # Editor de promoción con Live Smartphone Mockup
 │   │   │   ├── qr/page.tsx           # Generador e imprimible de tarjetas QR por mesa
 │   │   │   └── settings/page.tsx     # Ajustes generales (WhatsApp, Wi-Fi, horarios)
 │   │   └── api/                      # Endpoints RESTful
-│   │       ├── admin/
-│   │       │   ├── auth/             # Login, logout y sesión
-│   │       │   ├── barra/            # Pedidos rápidos de barra, consecutivos y entrega
-│   │       │   ├── categories/       # CRUD de categorías
-│   │       │   ├── dishes/           # CRUD de platos y toggle-status
-│   │       │   ├── promo-modal/      # Configuración de modal promocional
-│   │       │   └── settings/         # Guardado de ajustes del negocio
-│   │       ├── public/
-│   │       │   ├── menu/             # Menú público con categorías y platos
-│   │       │   ├── promo-modal/      # Promoción activa para clientes
-│   │       │   └── settings/         # Datos públicos de contacto y Wi-Fi
-│   │       └── upload/               # Subida de imágenes a /public/uploads
+│   │       ├── admin/                # auth, audit, barra, barra/config, caja/*, categories, dishes, owner/*, promo-modal, settings, tables, waiters
+│   │       ├── public/               # call-waiter, menu, promo-modal, settings, table-status
+│   │       ├── tables/               # order, items/[itemId]/cancel, [sessionId]/{assign-waiter,bill-request,checkout,confirm,deliver,transfer}
+│   │       ├── waiter/               # auth, logout
+│   │       └── upload/               # Subida y optimización de imágenes a Cloudinary
 │   ├── components/
-│   │   ├── admin/                    # Componentes del dashboard (incluye AdminBarraDrawer)
-│   │   └── public/                   # Componentes de la carta digital
-│   │       ├── PublicHeader.tsx      # Cabecera con logo y buscador
-│   │       ├── PublicMenuClient.tsx  # Orquestador con las 3 tarjetas de navegación
-│   │       ├── CategoryCard.tsx      # Tarjeta vertical de categoría apilada
-│   │       ├── CategoryChips.tsx     # Barra de filtros rápidos por chips
-│   │       ├── DishCard.tsx          # Ficha individual de plato en el menú
-│   │       ├── DishDetailSheet.tsx   # Modal de detalle centrado en pantalla
-│   │       ├── PromoModal.tsx        # Modal emergente de promoción inicial
-│   │       ├── CartFloatingButton.tsx# Botón flotante del carrito
-│   │       └── CartSheet.tsx         # Cajón del carrito y envío a WhatsApp
+│   │   ├── admin/                    # Componentes admin (incluye caja/, tables/, AdminBarraDrawer, OwnerDashboardView)
+│   │   ├── common/                   # ClientOnly, IconRenderer, ServiceWorkerRegister, SmartImage
+│   │   ├── providers/                # QueryProvider (TanStack Query)
+│   │   └── public/                   # PublicHeader, PublicMenuClient, CategoryCard, CategoryChips, DishCard, DishDetailSheet, PromoModal, PublicBottomBar, CartSheet
 │   ├── context/
-│   │   └── CartContext.tsx           # Estado global del carrito de compras
+│   │   └── CartContext.tsx           # Estado global del carrito y sesión de mesa
 │   ├── lib/
-│   │   ├── auth.ts                   # Hashing de passwords y JWT en cookies
-│   │   ├── formatters.ts             # Formateo de precios en COP ($ 43.000)
+│   │   ├── admin-auth-check.ts       # Verificación centralizada de sesión y rol en APIs
+│   │   ├── auth.ts                   # Hashing bcrypt y firma/verificación JWT en cookies HttpOnly
+│   │   ├── caja-helpers.ts           # Categorías de gastos y utilidades contables
+│   │   ├── formatters.ts             # Formateo COP ($) y límites horarios America/Bogota
+│   │   ├── openingHours.ts           # Evaluación dinámica de horarios de atención
 │   │   ├── prisma.ts                 # Cliente Prisma singleton
-│   │   ├── storage.ts                # Adaptador de subida a Cloudinary con compresión WebP
+│   │   ├── rate-limit.ts             # Protección contra fuerza bruta en memoria/instancia
+│   │   ├── storage.ts                # Adaptador de subida a Cloudinary (WebP)
+│   │   ├── ticket-image-generator.ts # Generador Canvas HD de tirilla de liquidación PNG
+│   │   ├── use-body-scroll-lock.ts   # Bloqueo de scroll con conteo de referencias
 │   │   └── validations.ts            # Esquemas de validación Zod
-│   ├── middleware.ts                 # Protección de rutas /admin/* vía cookie de autenticación
+│   ├── services/                     # Lógica de negocio y transacciones (barra, caja, tables)
+│   ├── middleware.ts                 # Protección de rutas y separación de roles
 │   └── types/                        # Tipado estricto de entidades
 ├── .env.example                      # Plantilla de variables de entorno para producción
 ├── DOCUMENTO_DE_SEGUIMIENTO.md       # ESTE DOCUMENTO (Bitácora de contexto continuo)

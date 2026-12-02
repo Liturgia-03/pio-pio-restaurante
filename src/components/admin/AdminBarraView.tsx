@@ -1,12 +1,10 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useMemo, useCallback } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Zap,
   Search,
-  Plus,
-  Minus,
-  Trash2,
   DollarSign,
   CreditCard,
   Smartphone,
@@ -16,13 +14,13 @@ import {
   Check,
   CheckCircle2,
   Clock,
-  X,
   ChevronRight,
   ChevronLeft,
   RefreshCw,
   User,
 } from "lucide-react";
 import { toast } from "sonner";
+import { SmartImage } from "@/components/common/SmartImage";
 import { formatPrice, formatTime } from "@/lib/formatters";
 import { useBodyScrollLock } from "@/lib/use-body-scroll-lock";
 
@@ -30,6 +28,7 @@ interface MenuItem {
   id: string;
   name: string;
   basePrice: number;
+  discountPrice?: number | null;
   categoryName?: string;
   imageUrl?: string;
   portions?: { label: string; price: number }[];
@@ -117,12 +116,35 @@ interface AdminBarraViewProps {
   onClose?: () => void;
 }
 
+interface RawMenuCategory {
+  id: string;
+  name: string;
+  dishes: {
+    id: string;
+    name: string;
+    basePrice: number;
+    discountPrice?: number | null;
+    imageUrl?: string;
+    isAvailable: boolean;
+    portions?: { label: string; price: number }[];
+  }[];
+}
+
+interface DeliverPayData {
+  paymentMethod: "CASH" | "NEQUI" | "CARD" | "MIXED";
+  cashPaidAmount?: number;
+  cashChange?: number;
+  mixedCash?: number;
+  mixedTransfer?: number;
+}
+
 export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProps) {
+  const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<"pos" | "queue">("pos");
   const [mobileSubTab, setMobileSubTab] = useState<"catalog" | "checkout">("catalog");
 
   // Configuración editable de la barra
-  const [barraConfig, setBarraConfig] = useState<BarraConfig>(DEFAULT_CONFIG);
+  const [barraConfigOverride, setBarraConfigOverride] = useState<BarraConfig | null>(null);
   const [showConfigModal, setShowConfigModal] = useState<boolean>(false);
 
   // Datos del nuevo pedido
@@ -134,18 +156,11 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
 
   // Billetes acumulables seleccionados por el cajero
   const [selectedBills, setSelectedBills] = useState<number[]>([]);
-  const [mixedCash, setMixedCash] = useState<number>(0);
-  const [mixedTransfer, setMixedTransfer] = useState<number>(0);
+  const [mixedCashOverride, setMixedCashOverride] = useState<number | null>(null);
 
   // Estados de catálogo, categorías y búsqueda
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [selectedCategory, setSelectedCategory] = useState<string>("TODAS");
-  const [allCategories, setAllCategories] = useState<{ id: string; name: string }[]>([]);
-  const [allDishes, setAllDishes] = useState<MenuItem[]>([]);
-
-  // Pedidos activos en cola de barra
-  const [activeOrders, setActiveOrders] = useState<BarraOrder[]>([]);
-  const [nextTicket, setNextTicket] = useState<string>("#01");
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
   // Modal para entregar/cobrar al entregar
@@ -163,6 +178,28 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
     return cart.reduce((acc, it) => acc + it.unitPrice * it.quantity, 0);
   }, [cart]);
 
+  const mixedCash = useMemo(() => {
+    if (cartTotal <= 0) return 0;
+    if (mixedCashOverride !== null && mixedCashOverride >= 0 && mixedCashOverride <= cartTotal) {
+      return mixedCashOverride;
+    }
+    const half = Math.floor(cartTotal / 2000) * 1000;
+    return half > 0 ? half : cartTotal;
+  }, [cartTotal, mixedCashOverride]);
+
+  const mixedTransfer = Math.max(0, cartTotal - mixedCash);
+
+  const setMixedCash = useCallback((value: number) => {
+    setMixedCashOverride(value);
+  }, []);
+
+  const setMixedTransfer = useCallback(
+    (value: number) => {
+      setMixedCashOverride(Math.max(0, cartTotal - value));
+    },
+    [cartTotal]
+  );
+
   // Total de efectivo recibido sumando todos los billetes seleccionados
   const totalCashReceived = useMemo(() => {
     return selectedBills.reduce((acc, curr) => acc + curr, 0);
@@ -174,92 +211,105 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
     return Math.max(0, totalCashReceived - amountToCover);
   }, [totalCashReceived, cartTotal, paymentMethod, mixedCash]);
 
-  // Cargar configuración de barra, platos y pedidos activos
-  const loadConfig = useCallback(async () => {
-    try {
-      const res = await fetch("/api/admin/barra/config");
-      const json = await res.json();
-      if (json.success && json.data) {
-        setBarraConfig(json.data);
-      }
-    } catch {
+  const configQuery = useQuery<BarraConfig>({
+    queryKey: ["barra-config"],
+    queryFn: async () => {
       try {
-        const local = localStorage.getItem("pio_barra_config");
-        if (local) setBarraConfig(JSON.parse(local));
-      } catch {}
-    }
-  }, []);
+        const res = await fetch("/api/admin/barra/config");
+        const json = await res.json();
+        if (json.success && json.data) {
+          return json.data as BarraConfig;
+        }
+      } catch {
+        try {
+          const local = localStorage.getItem("pio_barra_config");
+          if (local) return JSON.parse(local) as BarraConfig;
+        } catch { }
+      }
+      return DEFAULT_CONFIG;
+    },
+    staleTime: 60000,
+  });
 
-  const fetchBarraData = useCallback(async () => {
-    try {
+  const barraConfig = barraConfigOverride ?? configQuery.data ?? DEFAULT_CONFIG;
+
+  const setBarraConfig = useCallback(
+    (updater: BarraConfig | ((prev: BarraConfig) => BarraConfig)) => {
+      setBarraConfigOverride((prev) => {
+        const base = prev ?? configQuery.data ?? DEFAULT_CONFIG;
+        return typeof updater === "function" ? updater(base) : updater;
+      });
+    },
+    [configQuery.data]
+  );
+
+  const barraOrdersQuery = useQuery<{ activeOrders: BarraOrder[]; nextTicketNumber: string }>({
+    queryKey: ["barra-orders"],
+    queryFn: async () => {
       const res = await fetch("/api/admin/barra");
       const json = await res.json();
-      if (json.success && json.data) {
-        setActiveOrders(json.data.activeOrders || []);
-        if (json.data.nextTicketNumber) {
-          setNextTicket(json.data.nextTicketNumber);
-        }
-      }
-    } catch {}
-  }, []);
+      return {
+        activeOrders: (json.data?.activeOrders || []) as BarraOrder[],
+        nextTicketNumber: (json.data?.nextTicketNumber || "#01") as string,
+      };
+    },
+    refetchInterval: 12000,
+    refetchIntervalInBackground: false,
+  });
 
-  const fetchMenuDishes = useCallback(async () => {
-    try {
+  const activeOrders = barraOrdersQuery.data?.activeOrders ?? [];
+  const nextTicket = barraOrdersQuery.data?.nextTicketNumber ?? "#01";
+
+  const fetchBarraData = useCallback(async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["barra-orders"] }),
+      queryClient.invalidateQueries({ queryKey: ["barra-drawer-count"] }),
+      queryClient.invalidateQueries({ queryKey: ["caja-shift"] }),
+      queryClient.invalidateQueries({ queryKey: ["owner-stats"] }),
+    ]);
+  }, [queryClient]);
+
+  const menuQuery = useQuery<{
+    allCategories: { id: string; name: string }[];
+    allDishes: MenuItem[];
+  }>({
+    queryKey: ["barra-menu"],
+    queryFn: async () => {
       const res = await fetch("/api/public/menu");
       const json = await res.json();
+      const catList: { id: string; name: string }[] = [];
+      const dishList: MenuItem[] = [];
       if (json.success && json.data?.categories) {
-        const catList: { id: string; name: string }[] = [];
-        const dishList: MenuItem[] = [];
-
-        json.data.categories.forEach((cat: any) => {
+        (json.data.categories as RawMenuCategory[]).forEach((cat) => {
           catList.push({ id: cat.id, name: cat.name });
-          cat.dishes.forEach((d: any) => {
+          cat.dishes.forEach((d) => {
             if (d.isAvailable) {
               dishList.push({
                 id: d.id,
                 name: d.name,
                 basePrice: d.basePrice,
+                discountPrice: d.discountPrice ?? null,
                 categoryName: cat.name,
                 imageUrl: d.imageUrl || "/logo-pio-pio.png",
-                portions: d.portions?.map((p: any) => ({ label: p.label, price: p.price })) || [],
+                portions: d.portions?.map((p) => ({ label: p.label, price: p.price })) || [],
               });
             }
           });
         });
-
-        setAllCategories(catList);
-        setAllDishes(dishList);
       }
-    } catch {}
-  }, []);
+      return { allCategories: catList, allDishes: dishList };
+    },
+    staleTime: 60000,
+  });
 
-  useEffect(() => {
-    loadConfig();
-    fetchBarraData();
-    fetchMenuDishes();
-    const interval = setInterval(fetchBarraData, 12000);
-    return () => clearInterval(interval);
-  }, [loadConfig, fetchBarraData, fetchMenuDishes]);
-
-  // Ajustar valores de pago mixto cuando cambia el total
-  useEffect(() => {
-    if (cartTotal <= 0) {
-      setMixedCash(0);
-      setMixedTransfer(0);
-      return;
-    }
-    setMixedCash((prev) => {
-      if (prev <= 0 || prev > cartTotal) {
-        const half = Math.floor(cartTotal / 2000) * 1000;
-        return half > 0 ? half : cartTotal;
-      }
-      return prev;
-    });
-  }, [cartTotal]);
-
-  useEffect(() => {
-    setMixedTransfer(Math.max(0, cartTotal - mixedCash));
-  }, [cartTotal, mixedCash]);
+  const allCategories = useMemo(
+    () => menuQuery.data?.allCategories ?? [],
+    [menuQuery.data]
+  );
+  const allDishes = useMemo(
+    () => menuQuery.data?.allDishes ?? [],
+    [menuQuery.data]
+  );
 
   // Manejo de billetes acumulables
   const handleAddBill = (amount: number) => {
@@ -286,23 +336,11 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
     setCart((prev) => {
       const idx = prev.findIndex((i) => i.dishName === name && i.portionLabel === portionLabel);
       if (idx >= 0) {
-        const copy = [...prev];
-        copy[idx].quantity += 1;
-        return copy;
+        return prev.map((item, i) =>
+          i === idx ? { ...item, quantity: item.quantity + 1 } : item
+        );
       }
       return [...prev, { dishId, dishName: name, portionLabel, unitPrice: price, quantity: 1 }];
-    });
-  };
-
-  const updateQuantity = (index: number, delta: number) => {
-    setCart((prev) => {
-      const copy = [...prev];
-      const newQty = copy[index].quantity + delta;
-      if (newQty <= 0) {
-        return copy.filter((_, i) => i !== index);
-      }
-      copy[index].quantity = newQty;
-      return copy;
     });
   };
 
@@ -314,6 +352,7 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
     setCart([]);
     setCustomerName("");
     setSelectedBills([]);
+    setMixedCashOverride(null);
   };
 
   // Platos filtrados en la cuadrícula de 4 columnas (búsqueda + categoría + favoritos)
@@ -327,9 +366,14 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
           d.name.toLowerCase().includes(q) ||
           (d.categoryName && d.categoryName.toLowerCase().includes(q))
       );
-    } else if (selectedCategory !== "TODAS") {
-      result = result.filter((d) => d.categoryName === selectedCategory);
-    } else if (barraConfig.favoriteDishNames && barraConfig.favoriteDishNames.length > 0) {
+      return result;
+    }
+
+    if (selectedCategory !== "TODAS") {
+      return result.filter((d) => d.categoryName === selectedCategory);
+    }
+
+    if (barraConfig.favoriteDishNames && barraConfig.favoriteDishNames.length > 0) {
       const favs = allDishes.filter((d) => barraConfig.favoriteDishNames.includes(d.name));
       const rest = allDishes.filter((d) => !barraConfig.favoriteDishNames.includes(d.name));
       result = [...favs, ...rest];
@@ -390,6 +434,7 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
         paymentMethod,
         isDeliveredImmediately,
         items: cart.map((c) => ({
+          dishId: c.dishId,
           dishName: c.dishName,
           portionLabel: c.portionLabel || null,
           quantity: c.quantity,
@@ -421,15 +466,15 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
       if (!isDeliveredImmediately) {
         setActiveTab("queue");
       }
-    } catch (err: any) {
-      toast.error(err.message || "Error al procesar el pedido");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Error al procesar el pedido");
     } finally {
       setIsSubmitting(false);
     }
   };
 
   // Despachar pedido pendiente
-  const executeDeliver = async (orderId: string, payData?: any) => {
+  const executeDeliver = async (orderId: string, payData?: DeliverPayData) => {
     setIsSubmitting(true);
     try {
       const res = await fetch(`/api/admin/barra/${orderId}/deliver`, {
@@ -444,8 +489,8 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
       toast.success("Pedido despachado y entregado");
       setDeliveringOrder(null);
       fetchBarraData();
-    } catch (err: any) {
-      toast.error(err.message || "Error al finalizar entrega");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Error al finalizar entrega");
     } finally {
       setIsSubmitting(false);
     }
@@ -486,22 +531,20 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
             <button
               type="button"
               onClick={() => setActiveTab("pos")}
-              className={`px-2.5 sm:px-3 py-1 rounded-lg text-xs font-bold transition-all ${
-                activeTab === "pos"
-                  ? "bg-amber-500 text-black shadow-sm font-black"
-                  : "text-gray-400 hover:text-white"
-              }`}
+              className={`px-2.5 sm:px-3 py-1 rounded-lg text-xs font-bold transition-all ${activeTab === "pos"
+                ? "bg-amber-500 text-black shadow-sm font-black"
+                : "text-gray-400 hover:text-white"
+                }`}
             >
               Nuevo Pedido
             </button>
             <button
               type="button"
               onClick={() => setActiveTab("queue")}
-              className={`px-2.5 sm:px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1 ${
-                activeTab === "queue"
-                  ? "bg-amber-500 text-black shadow-sm font-black"
-                  : "text-gray-400 hover:text-white"
-              }`}
+              className={`px-2.5 sm:px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1 ${activeTab === "queue"
+                ? "bg-amber-500 text-black shadow-sm font-black"
+                : "text-gray-400 hover:text-white"
+                }`}
             >
               <span>En Espera</span>
               {activeOrders.length > 0 && (
@@ -518,7 +561,7 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
             className="w-8 h-8 rounded-full bg-[#8b5cf6] hover:bg-[#7c3aed] text-white flex items-center justify-center font-black text-sm shadow-md transition-transform active:scale-90 shrink-0"
             title="Ajustes de barra y favoritos"
           >
-            <Plus className="w-4 h-4 stroke-[3]" />
+            <Settings className="w-4 h-4" />
           </button>
         </div>
       </div>
@@ -529,15 +572,20 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
           <button
             type="button"
             onClick={() => setMobileSubTab("catalog")}
-            className={`flex-1 py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
-              mobileSubTab === "catalog"
-                ? "bg-amber-500 text-black shadow-md font-black"
-                : "bg-[#181b22] text-gray-400 hover:text-white"
-            }`}
+            className={`flex-1 py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all ${mobileSubTab === "catalog"
+              ? "bg-amber-500 text-black shadow-md font-black"
+              : "bg-[#181b22] text-gray-400 hover:text-white"
+              }`}
           >
             <span>🍽️ Platos Favoritos</span>
             {cart.length > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-black/40 text-black text-[10px] font-black">
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                  mobileSubTab === "catalog"
+                    ? "bg-black/85 text-amber-300"
+                    : "bg-amber-500 text-black"
+                }`}
+              >
                 {cart.reduce((a, b) => a + b.quantity, 0)}
               </span>
             )}
@@ -546,11 +594,10 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
           <button
             type="button"
             onClick={() => setMobileSubTab("checkout")}
-            className={`flex-1 py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
-              mobileSubTab === "checkout"
-                ? "bg-amber-500 text-black shadow-md font-black"
-                : "bg-[#181b22] text-gray-400 hover:text-white"
-            }`}
+            className={`flex-1 py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all ${mobileSubTab === "checkout"
+              ? "bg-amber-500 text-black shadow-md font-black"
+              : "bg-[#181b22] text-gray-400 hover:text-white"
+              }`}
           >
             <span>💵 Cobro / Caja</span>
             {cartTotal > 0 && (
@@ -571,9 +618,8 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
           {/* COLUMNA IZQUIERDA: CATÁLOGO, BUSCADOR Y FOTOS                     */}
           {/* ----------------------------------------------------------------- */}
           <div
-            className={`w-full md:w-[52%] md:border-r border-gray-800/80 p-3 sm:p-4 flex-col justify-between overflow-hidden bg-[#0d0f14] ${
-              mobileSubTab === "catalog" ? "flex flex-1" : "hidden md:flex"
-            }`}
+            className={`w-full md:w-[52%] md:border-r border-gray-800/80 p-3 sm:p-4 flex-col justify-between overflow-hidden bg-[#0d0f14] ${mobileSubTab === "catalog" ? "flex flex-1" : "hidden md:flex"
+              }`}
           >
             <div className="space-y-3 flex-1 flex flex-col overflow-hidden">
               {/* Buscador + Carrusel de Categorías */}
@@ -604,7 +650,7 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
                   className="w-8 h-8 rounded-full bg-[#8b5cf6] hover:bg-[#7c3aed] text-white flex items-center justify-center font-black text-sm shadow-md transition-transform active:scale-90 shrink-0"
                   title="Configurar platos favoritos y billetes"
                 >
-                  <Plus className="w-4 h-4 stroke-[3]" />
+                  <Settings className="w-4 h-4" />
                 </button>
               </div>
 
@@ -613,11 +659,10 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
                 <button
                   type="button"
                   onClick={() => setSelectedCategory("TODAS")}
-                  className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
-                    selectedCategory === "TODAS"
-                      ? "bg-amber-500 text-black shadow-md font-black"
-                      : "bg-[#181b22] text-gray-400 hover:text-white border border-gray-800"
-                  }`}
+                  className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${selectedCategory === "TODAS"
+                    ? "bg-amber-500 text-black shadow-md font-black"
+                    : "bg-[#181b22] text-gray-400 hover:text-white border border-gray-800"
+                    }`}
                 >
                   Todas
                 </button>
@@ -626,11 +671,10 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
                     key={cat.id}
                     type="button"
                     onClick={() => setSelectedCategory(cat.name)}
-                    className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
-                      selectedCategory === cat.name
-                        ? "bg-amber-500 text-black shadow-md font-black"
-                        : "bg-[#181b22] text-gray-400 hover:text-white border border-gray-800"
-                    }`}
+                    className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${selectedCategory === cat.name
+                      ? "bg-amber-500 text-black shadow-md font-black"
+                      : "bg-[#181b22] text-gray-400 hover:text-white border border-gray-800"
+                      }`}
                   >
                     {cat.name}
                   </button>
@@ -657,7 +701,13 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
                   return (
                     <div
                       key={dish.id}
-                      onClick={() => addToCart(dish.name, dish.basePrice, dish.id)}
+                      onClick={() =>
+                        addToCart(
+                          dish.name,
+                          dish.discountPrice && dish.discountPrice > 0 ? dish.discountPrice : dish.basePrice,
+                          dish.id
+                        )
+                      }
                       className="bg-[#181b22] border border-gray-800 hover:border-amber-500/60 rounded-xl overflow-hidden cursor-pointer transition-all active:scale-95 group relative shadow-md flex flex-col h-auto"
                     >
                       {countInCart > 0 && (
@@ -667,13 +717,12 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
                       )}
 
                       <div className="h-20 sm:h-20 md:h-18 w-full bg-[#101216] overflow-hidden relative shrink-0">
-                        <img
+                        <SmartImage
                           src={dish.imageUrl || "/logo-pio-pio.png"}
                           alt={dish.name}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                          onError={(e) => {
-                            (e.target as HTMLElement).style.display = "none";
-                          }}
+                          fill
+                          sizes="160px"
+                          className="object-cover group-hover:scale-105 transition-transform duration-300"
                         />
                       </div>
 
@@ -682,7 +731,9 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
                           {dish.name}
                         </p>
                         <p className="text-xs md:text-[10px] font-black text-amber-400 mt-0.5">
-                          {formatPrice(dish.basePrice)}
+                          {formatPrice(
+                            dish.discountPrice && dish.discountPrice > 0 ? dish.discountPrice : dish.basePrice
+                          )}
                         </p>
                       </div>
                     </div>
@@ -718,18 +769,16 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
                 <button
                   type="button"
                   onClick={() => setDestination("LLEVAR")}
-                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                    destination === "LLEVAR" ? "bg-amber-500 text-black font-black" : "text-gray-400"
-                  }`}
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${destination === "LLEVAR" ? "bg-amber-500 text-black font-black" : "text-gray-400"
+                    }`}
                 >
                   Llevar
                 </button>
                 <button
                   type="button"
                   onClick={() => setDestination("BARRA")}
-                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                    destination === "BARRA" ? "bg-amber-500 text-black font-black" : "text-gray-400"
-                  }`}
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${destination === "BARRA" ? "bg-amber-500 text-black font-black" : "text-gray-400"
+                    }`}
                 >
                   Barra
                 </button>
@@ -750,9 +799,8 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
           {/* COLUMNA DERECHA: PANEL DE COBRO Y DESPACHO                         */}
           {/* ----------------------------------------------------------------- */}
           <div
-            className={`w-full md:w-[48%] bg-[#12141a] p-3 sm:p-4 flex-col justify-between overflow-y-auto space-y-3 ${
-              mobileSubTab === "checkout" ? "flex flex-1" : "hidden md:flex"
-            }`}
+            className={`w-full md:w-[48%] bg-[#12141a] p-3 sm:p-4 flex-col justify-between overflow-y-auto space-y-3 ${mobileSubTab === "checkout" ? "flex flex-1" : "hidden md:flex"
+              }`}
           >
             <div className="space-y-3">
               {/* Botón Móvil para regresar al catálogo de platos */}
@@ -791,11 +839,10 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
                   <button
                     type="button"
                     onClick={() => setPaymentTiming("NOW")}
-                    className={`py-2 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
-                      paymentTiming === "NOW"
-                        ? "bg-gradient-to-r from-amber-500 to-orange-500 text-black shadow-lg"
-                        : "bg-[#181b22] text-gray-400 hover:text-white border border-gray-800"
-                    }`}
+                    className={`py-2 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all ${paymentTiming === "NOW"
+                      ? "bg-gradient-to-r from-amber-500 to-orange-500 text-black shadow-lg"
+                      : "bg-[#181b22] text-gray-400 hover:text-white border border-gray-800"
+                      }`}
                   >
                     <span>⚡ Paga Ahora</span>
                   </button>
@@ -803,11 +850,10 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
                   <button
                     type="button"
                     onClick={() => setPaymentTiming("ON_DELIVERY")}
-                    className={`py-2 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
-                      paymentTiming === "ON_DELIVERY"
-                        ? "bg-gradient-to-r from-amber-500 to-orange-500 text-black shadow-lg"
-                        : "bg-[#181b22] text-gray-400 hover:text-white border border-gray-800"
-                    }`}
+                    className={`py-2 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all ${paymentTiming === "ON_DELIVERY"
+                      ? "bg-gradient-to-r from-amber-500 to-orange-500 text-black shadow-lg"
+                      : "bg-[#181b22] text-gray-400 hover:text-white border border-gray-800"
+                      }`}
                   >
                     <span>⏳ Paga al Entregar</span>
                   </button>
@@ -839,11 +885,10 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
                       setPaymentMethod("CASH");
                       setSelectedBills([]);
                     }}
-                    className={`py-2 px-1 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition-all ${
-                      paymentMethod === "CASH"
-                        ? "bg-amber-500 text-black shadow-md ring-2 ring-amber-400/50"
-                        : "bg-[#181b22] text-gray-400 hover:text-white border border-gray-800"
-                    }`}
+                    className={`py-2 px-1 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition-all ${paymentMethod === "CASH"
+                      ? "bg-amber-500 text-black shadow-md ring-2 ring-amber-400/50"
+                      : "bg-[#181b22] text-gray-400 hover:text-white border border-gray-800"
+                      }`}
                   >
                     <span>💵 Efectivo</span>
                   </button>
@@ -851,11 +896,10 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
                   <button
                     type="button"
                     onClick={() => setPaymentMethod("NEQUI")}
-                    className={`py-2 px-1 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition-all ${
-                      paymentMethod === "NEQUI"
-                        ? "bg-[#6366f1] text-white shadow-md ring-2 ring-indigo-400/50"
-                        : "bg-[#181b22] text-gray-400 hover:text-white border border-gray-800"
-                    }`}
+                    className={`py-2 px-1 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition-all ${paymentMethod === "NEQUI"
+                      ? "bg-[#6366f1] text-white shadow-md ring-2 ring-indigo-400/50"
+                      : "bg-[#181b22] text-gray-400 hover:text-white border border-gray-800"
+                      }`}
                   >
                     <span>🟣 Nequi</span>
                   </button>
@@ -863,11 +907,10 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
                   <button
                     type="button"
                     onClick={() => setPaymentMethod("CARD")}
-                    className={`py-2 px-1 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition-all ${
-                      paymentMethod === "CARD"
-                        ? "bg-[#0284c7] text-white shadow-md ring-2 ring-sky-400/50"
-                        : "bg-[#181b22] text-gray-400 hover:text-white border border-gray-800"
-                    }`}
+                    className={`py-2 px-1 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition-all ${paymentMethod === "CARD"
+                      ? "bg-[#0284c7] text-white shadow-md ring-2 ring-sky-400/50"
+                      : "bg-[#181b22] text-gray-400 hover:text-white border border-gray-800"
+                      }`}
                   >
                     <span>💳 Tarjeta</span>
                   </button>
@@ -878,11 +921,10 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
                       setPaymentMethod("MIXED");
                       setSelectedBills([]);
                     }}
-                    className={`py-2 px-1 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition-all ${
-                      paymentMethod === "MIXED"
-                        ? "bg-indigo-600 text-white shadow-md ring-2 ring-purple-400/50"
-                        : "bg-[#181b22] text-gray-400 hover:text-white border border-gray-800"
-                    }`}
+                    className={`py-2 px-1 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition-all ${paymentMethod === "MIXED"
+                      ? "bg-indigo-600 text-white shadow-md ring-2 ring-purple-400/50"
+                      : "bg-[#181b22] text-gray-400 hover:text-white border border-gray-800"
+                      }`}
                   >
                     <span>🔀 Mixto</span>
                   </button>
@@ -1284,11 +1326,11 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
       {/* ========================================================================= */}
       {showConfigModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-in fade-in"
           onClick={() => setShowConfigModal(false)}
         >
           <div
-            className="bg-[#14171e] border border-gray-800 rounded-3xl w-full max-w-xl p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto"
+            className="bg-[#14171e] border border-gray-800 rounded-3xl w-full max-w-xl p-5 shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto overscroll-contain my-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-gray-800 pb-3">
@@ -1326,11 +1368,10 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
                   return (
                     <label
                       key={dish.id}
-                      className={`flex items-center justify-between p-2 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
-                        isFav
-                          ? "bg-[#20252e] border-amber-500/40 text-white"
-                          : "bg-[#181b22] border-gray-800 text-gray-400 hover:text-gray-200"
-                      }`}
+                      className={`flex items-center justify-between p-2 rounded-xl border text-xs font-bold cursor-pointer transition-all ${isFav
+                        ? "bg-[#20252e] border-amber-500/40 text-white"
+                        : "bg-[#181b22] border-gray-800 text-gray-400 hover:text-gray-200"
+                        }`}
                     >
                       <div className="flex items-center gap-2">
                         <input
@@ -1457,11 +1498,10 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
                     setDeliverPayMethod("CASH");
                     setDeliverBills([deliveringOrder.total]);
                   }}
-                  className={`py-2 px-1 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition-all ${
-                    deliverPayMethod === "CASH"
-                      ? "bg-amber-500 text-black shadow-md ring-2 ring-amber-400/50"
-                      : "bg-[#181b22] text-gray-400 hover:text-white border border-gray-800"
-                  }`}
+                  className={`py-2 px-1 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition-all ${deliverPayMethod === "CASH"
+                    ? "bg-amber-500 text-black shadow-md ring-2 ring-amber-400/50"
+                    : "bg-[#181b22] text-gray-400 hover:text-white border border-gray-800"
+                    }`}
                 >
                   <span>💵 Efectivo</span>
                 </button>
@@ -1469,11 +1509,10 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
                 <button
                   type="button"
                   onClick={() => setDeliverPayMethod("NEQUI")}
-                  className={`py-2 px-1 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition-all ${
-                    deliverPayMethod === "NEQUI"
-                      ? "bg-[#6366f1] text-white shadow-md ring-2 ring-indigo-400/50"
-                      : "bg-[#181b22] text-gray-400 hover:text-white border border-gray-800"
-                  }`}
+                  className={`py-2 px-1 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition-all ${deliverPayMethod === "NEQUI"
+                    ? "bg-[#6366f1] text-white shadow-md ring-2 ring-indigo-400/50"
+                    : "bg-[#181b22] text-gray-400 hover:text-white border border-gray-800"
+                    }`}
                 >
                   <span>🟣 Nequi</span>
                 </button>
@@ -1481,11 +1520,10 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
                 <button
                   type="button"
                   onClick={() => setDeliverPayMethod("CARD")}
-                  className={`py-2 px-1 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition-all ${
-                    deliverPayMethod === "CARD"
-                      ? "bg-[#0284c7] text-white shadow-md ring-2 ring-sky-400/50"
-                      : "bg-[#181b22] text-gray-400 hover:text-white border border-gray-800"
-                  }`}
+                  className={`py-2 px-1 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition-all ${deliverPayMethod === "CARD"
+                    ? "bg-[#0284c7] text-white shadow-md ring-2 ring-sky-400/50"
+                    : "bg-[#181b22] text-gray-400 hover:text-white border border-gray-800"
+                    }`}
                 >
                   <span>💳 Tarjeta</span>
                 </button>
@@ -1499,11 +1537,10 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
                     setDeliverMixedTransfer(deliveringOrder.total - half);
                     setDeliverBills([half]);
                   }}
-                  className={`py-2 px-1 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition-all ${
-                    deliverPayMethod === "MIXED"
-                      ? "bg-indigo-600 text-white shadow-md ring-2 ring-purple-400/50"
-                      : "bg-[#181b22] text-gray-400 hover:text-white border border-gray-800"
-                  }`}
+                  className={`py-2 px-1 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition-all ${deliverPayMethod === "MIXED"
+                    ? "bg-indigo-600 text-white shadow-md ring-2 ring-purple-400/50"
+                    : "bg-[#181b22] text-gray-400 hover:text-white border border-gray-800"
+                    }`}
                 >
                   <span>🔀 Mixto</span>
                 </button>
@@ -1680,7 +1717,7 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
                         Math.max(
                           0,
                           deliverBills.reduce((a, b) => a + b, 0) -
-                            (deliverPayMethod === "MIXED" ? deliverMixedCash : deliveringOrder.total)
+                          (deliverPayMethod === "MIXED" ? deliverMixedCash : deliveringOrder.total)
                         )
                       )}
                     </span>
@@ -1695,7 +1732,7 @@ export function AdminBarraView({ isDrawer = false, onClose }: AdminBarraViewProp
               onClick={() => {
                 const totalGiven = deliverBills.reduce((a, b) => a + b, 0);
                 const targetCash = deliverPayMethod === "MIXED" ? deliverMixedCash : deliveringOrder.total;
-                
+
                 if (deliverPayMethod === "CASH" && totalGiven < deliveringOrder.total) {
                   toast.error(`El efectivo entregado (${formatPrice(totalGiven)}) es menor al total (${formatPrice(deliveringOrder.total)})`);
                   return;

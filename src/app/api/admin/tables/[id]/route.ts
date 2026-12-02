@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
+import { requireAdminUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -9,8 +10,22 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const adminUser = await requireAdminUser();
+    if (!adminUser) {
+      return NextResponse.json(
+        { success: false, message: "No autorizado" },
+        { status: 401 }
+      );
+    }
+
     const { id } = await params;
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body) {
+      return NextResponse.json(
+        { success: false, message: "Cuerpo JSON inválido" },
+        { status: 400 }
+      );
+    }
 
     const existingTable = await prisma.restaurantTable.findUnique({
       where: { id },
@@ -43,7 +58,7 @@ export async function PUT(
       await prisma.tableSession.updateMany({
         where: {
           tableNumber: existingTable.number,
-          status: { not: "CLOSED" },
+          status: { notIn: ["CLOSED", "CANCELLED"] },
         },
         data: {
           tableNumber: newNumber,
@@ -61,6 +76,13 @@ export async function PUT(
       },
     });
 
+    if (isActive !== existingTable.isActive) {
+      const activeCount = await prisma.restaurantTable.count({ where: { isActive: true } });
+      await prisma.restaurantSettings.updateMany({
+        data: { totalTables: Math.max(1, activeCount) },
+      });
+    }
+
     revalidatePath("/admin/tables");
     revalidatePath("/waiter");
     revalidatePath("/admin/qr");
@@ -70,9 +92,14 @@ export async function PUT(
       data: updated,
       message: `Mesa #${newNumber} actualizada correctamente`,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    console.error("Error al actualizar mesa:", error);
     return NextResponse.json(
-      { success: false, message: "Error al actualizar mesa", error: error.message },
+      {
+        success: false,
+        message: "Error al actualizar mesa",
+        error: "Internal error",
+      },
       { status: 500 }
     );
   }
@@ -83,6 +110,14 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const adminUser = await requireAdminUser();
+    if (!adminUser) {
+      return NextResponse.json(
+        { success: false, message: "No autorizado" },
+        { status: 401 }
+      );
+    }
+
     const { id } = await params;
 
     const table = await prisma.restaurantTable.findUnique({
@@ -100,7 +135,7 @@ export async function DELETE(
     const activeSession = await prisma.tableSession.findFirst({
       where: {
         tableNumber: table.number,
-        status: { not: "CLOSED" },
+        status: { notIn: ["CLOSED", "CANCELLED"] },
       },
     });
 
@@ -118,8 +153,8 @@ export async function DELETE(
       where: { id },
     });
 
-    // Sincronizar totalTables en ajustes
-    const totalCount = await prisma.restaurantTable.count();
+    // Sincronizar totalTables en ajustes con mesas activas
+    const totalCount = await prisma.restaurantTable.count({ where: { isActive: true } });
     await prisma.restaurantSettings.updateMany({
       data: { totalTables: Math.max(1, totalCount) },
     });
@@ -132,9 +167,14 @@ export async function DELETE(
       success: true,
       message: `Mesa #${table.number} eliminada correctamente`,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    console.error("Error al eliminar mesa:", error);
     return NextResponse.json(
-      { success: false, message: "Error al eliminar mesa", error: error.message },
+      {
+        success: false,
+        message: "Error al eliminar mesa",
+        error: "Internal error",
+      },
       { status: 500 }
     );
   }

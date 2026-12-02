@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Settings,
@@ -10,44 +10,101 @@ import {
   Clock,
   Save,
   Loader2,
-  CheckCircle2,
   Lock,
   KeyRound,
   User,
   Eye,
   EyeOff,
-  Sparkles,
   Globe,
   Share2,
   Utensils,
 } from "lucide-react";
 import { toast } from "sonner";
 
+interface SettingsDataRecord {
+  id?: string;
+  restaurantName?: string | null;
+  whatsappNumber?: string | null;
+  totalTables?: number | null;
+  address?: string | null;
+  openingHours?: string | null;
+  wifiSsid?: string | null;
+  wifiPassword?: string | null;
+  facebookUrl?: string | null;
+  instagramUrl?: string | null;
+  websiteUrl?: string | null;
+  adminUsername?: string | null;
+  adminPinConfigured?: boolean;
+  headerImages?: string[];
+  headerTagline?: string | null;
+  headerDescription?: string | null;
+  logoUrl?: string | null;
+}
+
 export default function AdminSettingsPage() {
+  const { data: settings, isLoading } = useQuery<SettingsDataRecord | null>({
+    queryKey: ["admin-settings"],
+    queryFn: async () => {
+      const res = await fetch("/api/admin/settings");
+      const json = await res.json();
+      return (json.data || null) as SettingsDataRecord | null;
+    },
+  });
+
+  if (isLoading) {
+    return (
+      <div className="py-20 flex justify-center text-gray-400">
+        <Loader2 className="w-8 h-8 animate-spin text-amber-500" />
+      </div>
+    );
+  }
+
+  return <AdminSettingsEditor key={settings?.id ?? "settings"} settings={settings ?? null} />;
+}
+
+function AdminSettingsEditor({ settings }: { settings: SettingsDataRecord | null }) {
   const queryClient = useQueryClient();
 
-  const [restaurantName, setRestaurantName] = useState("");
-  const [whatsappNumber, setWhatsappNumber] = useState("");
-  const [totalTables, setTotalTables] = useState<number>(15);
-  const [address, setAddress] = useState("");
-  const [openingHours, setOpeningHours] = useState("");
-  const [wifiSsid, setWifiSsid] = useState("");
-  const [wifiPassword, setWifiPassword] = useState("");
+  const [restaurantName] = useState(
+    settings?.restaurantName || "Pío Pío - Asadero y Restaurante"
+  );
+  const [whatsappNumber, setWhatsappNumber] = useState(
+    settings?.whatsappNumber || "573001234567"
+  );
+  const [totalTables, setTotalTables] = useState<number>(
+    settings?.totalTables ? Number(settings.totalTables) : 15
+  );
+  const [address, setAddress] = useState(settings?.address || "");
+  const [openingHours, setOpeningHours] = useState(settings?.openingHours || "");
+  const [wifiSsid, setWifiSsid] = useState(settings?.wifiSsid || "");
+  const [wifiPassword, setWifiPassword] = useState(settings?.wifiPassword || "");
 
   // Redes Sociales y Página Web
-  const [facebookUrl, setFacebookUrl] = useState("");
-  const [instagramUrl, setInstagramUrl] = useState("");
-  const [websiteUrl, setWebsiteUrl] = useState("");
+  const [facebookUrl, setFacebookUrl] = useState(settings?.facebookUrl || "");
+  const [instagramUrl, setInstagramUrl] = useState(settings?.instagramUrl || "");
+  const [websiteUrl, setWebsiteUrl] = useState(settings?.websiteUrl || "");
 
   // Datos de encabezado conservados internamente (configurables en Ajustes Menú)
-  const [headerImages, setHeaderImages] = useState<string[]>([]);
-  const [headerTagline, setHeaderTagline] = useState("Asadero & Restaurante Tradicional");
-  const [headerDescription, setHeaderDescription] = useState("El auténtico sabor a la brasa, broaster y platos típicos");
-  const [logoUrl, setLogoUrl] = useState("/logo-pio-pio.png");
+  const [headerImages] = useState<string[]>(
+    settings?.headerImages && Array.isArray(settings.headerImages)
+      ? settings.headerImages
+      : []
+  );
+  const [headerTagline] = useState(
+    settings?.headerTagline || "Asadero & Restaurante Tradicional"
+  );
+  const [headerDescription] = useState(
+    settings?.headerDescription ||
+    "El auténtico sabor a la brasa, broaster y platos típicos"
+  );
+  const [logoUrl] = useState(settings?.logoUrl || "/logo-pio-pio.png");
 
   // Credenciales de administración (Usuario y Contraseña)
-  const [adminUsername, setAdminUsername] = useState("");
-  const [adminPin, setAdminPin] = useState("1234");
+  const [adminUsername, setAdminUsername] = useState(settings?.adminUsername || "");
+  const [adminPin, setAdminPin] = useState("");
+  const [adminPinConfigured] = useState(
+    settings?.adminPinConfigured !== undefined ? Boolean(settings.adminPinConfigured) : true
+  );
   const [showAdminPin, setShowAdminPin] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -58,40 +115,8 @@ export default function AdminSettingsPage() {
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
-  const { data: settings, isLoading } = useQuery({
-    queryKey: ["admin-settings"],
-    queryFn: async () => {
-      const res = await fetch("/api/admin/settings");
-      const json = await res.json();
-      return json.data;
-    },
-  });
-
-  useEffect(() => {
-    if (settings) {
-      setRestaurantName(settings.restaurantName || "Pío Pío - Asadero y Restaurante");
-      setWhatsappNumber(settings.whatsappNumber || "573001234567");
-      if (settings.totalTables) setTotalTables(Number(settings.totalTables));
-      setAddress(settings.address || "");
-      setOpeningHours(settings.openingHours || "");
-      setWifiSsid(settings.wifiSsid || "");
-      setWifiPassword(settings.wifiPassword || "");
-      if (settings.facebookUrl) setFacebookUrl(settings.facebookUrl);
-      if (settings.instagramUrl) setInstagramUrl(settings.instagramUrl);
-      if (settings.websiteUrl) setWebsiteUrl(settings.websiteUrl);
-      if (settings.adminUsername) setAdminUsername(settings.adminUsername);
-      if (settings.adminPin) setAdminPin(settings.adminPin);
-      if (settings.headerImages && Array.isArray(settings.headerImages)) {
-        setHeaderImages(settings.headerImages);
-      }
-      if (settings.headerTagline) setHeaderTagline(settings.headerTagline);
-      if (settings.headerDescription) setHeaderDescription(settings.headerDescription);
-      if (settings.logoUrl) setLogoUrl(settings.logoUrl);
-    }
-  }, [settings]);
-
   const updateMutation = useMutation({
-    mutationFn: async (payload: any) => {
+    mutationFn: async (payload: Record<string, unknown>) => {
       const res = await fetch("/api/admin/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -107,19 +132,29 @@ export default function AdminSettingsPage() {
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
+      setAdminPin("");
       toast.success("Ajustes y credenciales guardados correctamente");
     },
-    onError: (err: any) => {
-      toast.error(err.message || "Error al guardar ajustes");
+    onError: (err: unknown) => {
+      toast.error(err instanceof Error ? err.message : "Error al guardar ajustes");
     },
   });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
+    if (adminPin.trim() && !/^\d{4}$/.test(adminPin.trim())) {
+      toast.error("Si cambias el PIN rápido, debe ser numérico de 4 dígitos");
+      return;
+    }
+
     if (newPassword) {
-      if (newPassword.length < 4) {
-        toast.error("La nueva contraseña debe tener al menos 4 caracteres");
+      if (!currentPassword) {
+        toast.error("Debes ingresar tu contraseña actual para cambiar la contraseña");
+        return;
+      }
+      if (newPassword.length < 8) {
+        toast.error("La nueva contraseña debe tener al menos 8 caracteres");
         return;
       }
       if (newPassword !== confirmPassword) {
@@ -144,19 +179,11 @@ export default function AdminSettingsPage() {
       headerTagline: headerTagline.trim(),
       headerDescription: headerDescription.trim(),
       adminUsername: adminUsername.trim(),
-      adminPin: adminPin.trim() || "1234",
+      ...(adminPin.trim() ? { adminPin: adminPin.trim() } : {}),
       ...(newPassword ? { currentPassword, newPassword, confirmPassword } : {}),
+      ...(!newPassword && currentPassword ? { currentPassword } : {}),
     });
   };
-
-  if (isLoading) {
-    return (
-      <div className="py-20 flex flex-col items-center justify-center text-gray-400 space-y-2">
-        <Loader2 className="w-8 h-8 animate-spin text-amber-500" />
-        <span className="text-xs">Cargando ajustes...</span>
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-6 max-w-2xl mx-auto">
@@ -396,11 +423,10 @@ export default function AdminSettingsPage() {
               <div className="relative">
                 <input
                   type={showAdminPin ? "text" : "password"}
-                  maxLength={6}
-                  required
+                  maxLength={4}
                   value={adminPin}
-                  onChange={(e) => setAdminPin(e.target.value)}
-                  placeholder="1234"
+                  onChange={(e) => setAdminPin(e.target.value.replace(/\D/g, ""))}
+                  placeholder={adminPinConfigured ? "•••• (Sin cambios)" : "Ej: 1234"}
                   className="w-full bg-[#14161a] border border-gray-800 rounded-xl pl-3.5 pr-8 py-2 text-xs font-mono font-bold tracking-wider text-amber-400 focus:outline-none focus:border-amber-500"
                 />
                 <button
@@ -458,7 +484,7 @@ export default function AdminSettingsPage() {
                     type={showNewPassword ? "text" : "password"}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Mínimo 4 caracteres"
+                    placeholder="Mínimo 8 caracteres"
                     className="w-full bg-[#14161a] border border-gray-800 rounded-xl pl-3 pr-8 py-2 text-xs text-white focus:outline-none focus:border-amber-500"
                   />
                   <button

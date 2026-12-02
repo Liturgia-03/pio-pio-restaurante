@@ -1,9 +1,17 @@
 import { PrismaClient } from "@prisma/client";
 import * as bcrypt from "bcrypt";
+import { randomInt } from "crypto";
 
 const prisma = new PrismaClient();
 
 async function main() {
+  const existingDataCount = await prisma.dish.count() + await prisma.user.count();
+  if (existingDataCount > 0 && process.env.ALLOW_DESTRUCTIVE_SEED !== "true") {
+    throw new Error(
+      "La base de datos ya contiene datos. Para evitar pérdida accidental de información, define ALLOW_DESTRUCTIVE_SEED=true si deseas reiniciarla."
+    );
+  }
+
   console.log("Limpiando datos y reestructurando para Asadero & Restaurante Pío Pío...");
   await prisma.dishPortion.deleteMany();
   await prisma.promotionalModal.deleteMany();
@@ -12,14 +20,19 @@ async function main() {
   await prisma.category.deleteMany();
   await prisma.user.deleteMany();
 
-  // 1. Usuario Administrador de Pío Pío (con soporte para variables de entorno)
-  const adminEmail = process.env.ADMIN_INITIAL_EMAIL || "Piopio123";
-  const adminPassword = process.env.ADMIN_INITIAL_PASSWORD || "123456";
+  // 1. Usuario Administrador de Pío Pío (requiere variables de entorno explícitas, sin contraseñas fijas en código)
+  const adminEmail = process.env.ADMIN_INITIAL_EMAIL?.trim();
+  const adminPassword = process.env.ADMIN_INITIAL_PASSWORD?.trim();
+  if (!adminEmail || !adminPassword) {
+    throw new Error(
+      "Las variables ADMIN_INITIAL_EMAIL y ADMIN_INITIAL_PASSWORD son obligatorias para ejecutar el seed."
+    );
+  }
   const passwordHash = await bcrypt.hash(adminPassword, 10);
   const admin = await prisma.user.create({
     data: {
       email: adminEmail,
-      name: "Piopio123",
+      name: adminEmail,
       passwordHash,
       role: "ADMIN",
     },
@@ -1036,14 +1049,21 @@ async function main() {
     },
   });
 
-  // 6. Meseros Iniciales de Pío Pío
+  // 6. Meseros Iniciales de Pío Pío (PINs hasheados con bcrypt desde entorno o generados aleatoriamente)
+  const rawWaiterPin1 = process.env.SEED_WAITER1_PIN?.trim() || String(randomInt(1000, 10000));
+  const rawWaiterPin2 = process.env.SEED_WAITER2_PIN?.trim() || String(randomInt(1000, 10000));
+  const waiterPin1 = await bcrypt.hash(rawWaiterPin1, 10);
+  const waiterPin2 = await bcrypt.hash(rawWaiterPin2, 10);
   await prisma.waiter.createMany({
     data: [
-      { name: "Carlos", pin: "1234", isActive: true },
-      { name: "Sandra", pin: "5678", isActive: true },
+      { name: "Carlos", pin: waiterPin1, isActive: true },
+      { name: "Sandra", pin: waiterPin2, isActive: true },
     ],
     skipDuplicates: true,
   });
+  if (!process.env.SEED_WAITER1_PIN || !process.env.SEED_WAITER2_PIN) {
+    console.log("PINs iniciales de meseros generados aleatoriamente; actualiza los PINs desde /admin/owner.");
+  }
 
   console.log("¡Reestructuración completada exitosamente con el menú real de Asadero y Restaurante Pío Pío!");
 }

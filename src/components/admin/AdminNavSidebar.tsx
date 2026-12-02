@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { SmartImage } from "@/components/common/SmartImage";
 import {
   LayoutDashboard,
   UtensilsCrossed,
@@ -32,7 +33,8 @@ export function AdminNavSidebar({ userRole }: AdminNavSidebarProps) {
       }
       await fetch("/api/admin/auth/logout", { method: "POST" });
       toast.success("Sesión cerrada");
-      window.location.href = "/admin/login";
+      router.replace("/admin/login");
+      router.refresh();
     } catch {
       toast.error("Error al cerrar sesión");
     }
@@ -68,9 +70,11 @@ export function AdminNavSidebar({ userRole }: AdminNavSidebarProps) {
         {/* Brand */}
         <div className="flex items-center gap-3 pb-6 border-b border-gray-800">
           <div className="w-11 h-11 rounded-full overflow-hidden border-2 border-amber-400 flex items-center justify-center bg-amber-950 flex-shrink-0 shadow-lg shadow-amber-500/20">
-            <img
+            <SmartImage
               src="/logo-pio-pio.png"
               alt="Pío Pío"
+              width={44}
+              height={44}
               className="w-full h-full object-cover"
             />
           </div>

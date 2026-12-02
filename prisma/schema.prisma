@@ -13,7 +13,7 @@ model User {
   email        String   @unique
   passwordHash String
   name         String
-  role         String   @default("ADMIN") // "ADMIN" | "STAFF"
+  role         String   @default("ADMIN") // "ADMIN" | "SUPER_ADMIN"
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -45,8 +45,8 @@ model Dish {
   name            String        // Ej: "Medio Pollo Asado con Arepa y Papa", "Punta de Anca 350g"
   slug            String        @unique
   description     String        // Ingredientes, técnica de cocción a la leña, términos
-  basePrice       Float
-  discountPrice   Float?
+  basePrice       Decimal       @db.Decimal(12, 2)
+  discountPrice   Decimal?      @db.Decimal(12, 2)
   imageUrl        String
   imagePublicId   String?       // Para borrado o reemplazo en Cloudinary
   isAvailable     Boolean       @default(true) // Switch para marcar agotado en tiempo real
@@ -54,10 +54,12 @@ model Dish {
   badge           String        @default("NONE") // "NONE" | "POPULAR" | "CHEFS_SPECIAL" | "NEW" | "PROMO"
   preparationTime Int?          // Estimado en minutos (ej: 25)
   servings        String?       // Ej: "Para 1 persona", "Para 2 a 3 personas"
-  sortOrder       Int           @default(0)
+  sortOrder       Int                @default(0)
   portions        DishPortion[]
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  orderItems      OrderItem[]
+  promotionalModals PromotionalModal[]
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
 
   @@index([categoryId])
   @@index([isAvailable])
@@ -70,7 +72,7 @@ model DishPortion {
   dishId    String
   dish      Dish    @relation(fields: [dishId], references: [id], onDelete: Cascade)
   label     String  // Ej: "1/4 de Pollo", "1/2 Pollo", "Pollo Entero" ó "300g", "500g"
-  price     Float
+  price     Decimal @db.Decimal(12, 2)
   isDefault Boolean @default(false)
 
   @@map("dish_portions")
@@ -98,10 +100,11 @@ model PromotionalModal {
   imageUrl           String
   imagePublicId      String?
   badgeText          String?  // Ej: "20% OFF HOY"
-  regularPrice       Float?
-  promoPrice         Float?
+  regularPrice       Decimal? @db.Decimal(12, 2)
+  promoPrice         Decimal? @db.Decimal(12, 2)
   ctaText            String   @default("Ver en el Menú")
   targetDishId       String?  // ID del plato para navegar al hacer clic
+  targetDish         Dish?    @relation(fields: [targetDishId], references: [id], onDelete: SetNull)
   isActive           Boolean  @default(true) // Control global para mostrar/ocultar el modal
   autoShowDelayMs    Int      @default(0)  // Milisegundos de espera antes de desplegar
   showOncePerSession Boolean  @default(true) // Evita molestar si el cliente navega internamente
@@ -148,7 +151,7 @@ model RestaurantTable {
 model Waiter {
   id        String         @id @default(cuid())
   name      String         // Ej: "Carlos", "Sandra"
-  pin       String         // PIN de 4 dígitos para acceso rápido
+  pin       String         // PIN de 4 dígitos para acceso rápido (hash bcrypt)
   isActive  Boolean        @default(true)
   createdAt DateTime       @default(now())
   sessions  TableSession[]
@@ -162,11 +165,15 @@ model TableSession {
   status      TableStatus @default(OPEN)
 
   waiterId    String?
-  waiter      Waiter?     @relation(fields: [waiterId], references: [id])
+  waiter      Waiter?     @relation(fields: [waiterId], references: [id], onDelete: SetNull)
 
-  total       Float       @default(0)
+  cashShiftId String?
+  cashShift   CashShift?  @relation(fields: [cashShiftId], references: [id], onDelete: SetNull)
+
+  total       Decimal     @default(0) @db.Decimal(12, 2)
 
   deliveredAt DateTime?   // Última fecha/hora en que se entregó el pedido o adición en mesa
+  paidAt      DateTime?   // Momento exacto en que ingresó el pago a caja (incluye pagos anticipados en Barra)
   closedAt    DateTime?
   closedBy    String?
 
@@ -174,38 +181,63 @@ model TableSession {
   updatedAt   DateTime    @updatedAt
 
   items       OrderItem[]
+  payment     SessionPayment?
 
   @@index([status])
   @@index([tableNumber, status])
   @@index([closedAt])
+  @@index([createdAt])
+  @@index([tableNumber, createdAt])
+  @@index([cashShiftId])
+  @@index([paidAt])
   @@map("table_sessions")
 }
 
+model SessionPayment {
+  id             String       @id @default(cuid())
+  tableSessionId String       @unique
+  tableSession   TableSession @relation(fields: [tableSessionId], references: [id], onDelete: Cascade)
+  method         String       // "CASH" | "NEQUI" | "CARD" | "MIXED"
+  cashAmount     Decimal      @default(0) @db.Decimal(12, 2)
+  digitalAmount  Decimal      @default(0) @db.Decimal(12, 2)
+  cardAmount     Decimal      @default(0) @db.Decimal(12, 2)
+  cashPaid       Decimal?     @db.Decimal(12, 2)
+  cashChange     Decimal?     @db.Decimal(12, 2)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([method])
+  @@map("session_payments")
+}
+
 model OrderItem {
-  id              String       @id @default(cuid())
-  tableSessionId  String
-  tableSession    TableSession @relation(fields: [tableSessionId], references: [id], onDelete: Cascade)
+  id                   String       @id @default(cuid())
+  tableSessionId       String
+  tableSession         TableSession @relation(fields: [tableSessionId], references: [id], onDelete: Cascade)
 
-  dishId          String?
-  dishName        String       // Nombre congelado al momento de pedir
-  portionLabel    String?      // Ej: "1/2 Pollo", "Completo"
-  unitPrice       Float
-  quantity        Int          @default(1)
-  subtotal        Float
-  notes           String?      // Ej: "Sin ensalada", "Para llevar"
+  dishId               String?
+  dish                 Dish?        @relation(fields: [dishId], references: [id], onDelete: SetNull)
+  dishName             String       // Nombre congelado al momento de pedir
+  portionLabel         String?      // Ej: "1/2 Pollo", "Completo"
+  unitPrice            Decimal      @db.Decimal(12, 2)
+  quantity             Int          @default(1)
+  subtotal             Decimal      @db.Decimal(12, 2)
+  notes                String?      // Ej: "Sin ensalada", "Para llevar"
 
-  addedBy         ItemSource   // CUSTOMER_QR, WAITER, ADMIN_CASHIER
-  addedByName     String?      // Ej: "Cliente QR", "Carlos", "Caja"
-  round           Int          @default(1) // Ronda 1 (inicio), Ronda 2 (adición)...
+  addedBy              ItemSource   // CUSTOMER_QR, WAITER, ADMIN_CASHIER
+  addedByName          String?      // Ej: "Cliente QR", "Carlos", "Caja"
+  round                Int          @default(1) // Ronda 1 (inicio), Ronda 2 (adición)...
 
-  status          ItemStatus   @default(CONFIRMED) // PENDING_CONFIRMATION, CONFIRMED, CANCELLED
-  cancelledReason String?      // Motivo si el Admin elimina/anula el ítem
-  deliveredAt     DateTime?    // Fecha/hora en que este ítem fue entregado en mesa
+  status               ItemStatus   @default(CONFIRMED) // PENDING_CONFIRMATION, CONFIRMED, CANCELLED
+  cancelledReason      String?      // Motivo si el Admin elimina/anula el ítem
+  deliveredAt          DateTime?    // Fecha/hora en que este ítem fue entregado en mesa
+  isSystemNotification Boolean      @default(false) // true para alertas operativas como "Llamado de Mesero"
 
-
-  createdAt       DateTime     @default(now())
+  createdAt            DateTime     @default(now())
 
   @@index([tableSessionId])
+  @@index([dishId])
+  @@index([tableSessionId, status, deliveredAt])
   @@map("order_items")
 }
 
@@ -236,23 +268,24 @@ model CashShift {
   closedAt             DateTime?
   openedBy             String     @default("Admin en Caja")
   closedBy             String?
-  initialCash          Float      @default(0) // Base inicial en efectivo
-  expectedCash         Float?     // Efectivo que debería haber en caja
-  actualCash           Float?     // Efectivo físico real contado al liquidar
-  difference           Float?     // actualCash - expectedCash (Sobrante > 0, Faltante < 0)
-  baseLeftForNext      Float?     @default(0) // Base que se deja en el cajón para el siguiente turno
-  withdrawnCash        Float?     @default(0) // Efectivo retirado o consignado (actualCash - baseLeftForNext)
-  totalSalesCash       Float      @default(0)
-  totalSalesDigital    Float      @default(0) // Nequi / Daviplata
-  totalSalesCard       Float      @default(0) // Datáfono
-  totalExpensesCash    Float      @default(0)
-  totalExpensesDigital Float      @default(0)
-  totalSales           Float      @default(0)
-  totalExpenses        Float      @default(0)
-  netProfit            Float      @default(0)
+  initialCash          Decimal    @default(0) @db.Decimal(12, 2) // Base inicial en efectivo
+  expectedCash         Decimal?   @db.Decimal(12, 2) // Efectivo que debería haber en caja
+  actualCash           Decimal?   @db.Decimal(12, 2) // Efectivo físico real contado al liquidar
+  difference           Decimal?   @db.Decimal(12, 2) // actualCash - expectedCash
+  baseLeftForNext      Decimal?   @default(0) @db.Decimal(12, 2) // Base dejada para siguiente turno
+  withdrawnCash        Decimal?   @default(0) @db.Decimal(12, 2) // Efectivo retirado o consignado
+  totalSalesCash       Decimal    @default(0) @db.Decimal(12, 2)
+  totalSalesDigital    Decimal    @default(0) @db.Decimal(12, 2) // Nequi / Daviplata
+  totalSalesCard       Decimal    @default(0) @db.Decimal(12, 2) // Datáfono
+  totalExpensesCash    Decimal    @default(0) @db.Decimal(12, 2)
+  totalExpensesDigital Decimal    @default(0) @db.Decimal(12, 2)
+  totalSales           Decimal    @default(0) @db.Decimal(12, 2)
+  totalExpenses        Decimal    @default(0) @db.Decimal(12, 2)
+  netProfit            Decimal        @default(0) @db.Decimal(12, 2)
   notes                String?
   expenses             Expense[]
-  createdAt            DateTime   @default(now())
+  sessions             TableSession[]
+  createdAt            DateTime       @default(now())
   updatedAt            DateTime   @updatedAt
 
   @@index([status])
@@ -266,7 +299,7 @@ model Expense {
   cashShift     CashShift? @relation(fields: [cashShiftId], references: [id], onDelete: SetNull)
   category      String     // "POLLO_CARNES", "CARBON_GAS", "VERDURAS_PLAZA", "EMPAQUES_DESECHABLES", "SERVICIOS_MANTENIMIENTO", "PERSONAL_ADELANTOS", "VARIOS"
   description   String
-  amount        Float
+  amount        Decimal    @db.Decimal(12, 2)
   paymentMethod String     @default("CASH") // "CASH" | "TRANSFER"
   responsible   String?    // Persona que solicitó o autorizó el gasto
   receiptNumber String?    // Referencia, voucher o factura de soporte
@@ -297,5 +330,12 @@ model AuditLog {
   @@map("audit_logs")
 }
 
+model BarraConfig {
+  id                String   @id @default("default")
+  activeBills       Json     @default("[100000,50000,20000,10000,5000,2000]")
+  paymentMethods    Json     @default("{\"cash\":true,\"nequi\":true,\"daviplata\":true,\"card\":true,\"mixed\":true}")
+  favoriteDishNames Json     @default("[]")
+  updatedAt         DateTime @updatedAt
 
-
+  @@map("barra_configs")
+}

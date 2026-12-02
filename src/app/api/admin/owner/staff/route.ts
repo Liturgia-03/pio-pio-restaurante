@@ -1,16 +1,30 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { getSessionUser, hashPassword } from "@/lib/auth";
+import { comparePin, getSessionUser, hashPassword, hashPin } from "@/lib/auth";
+import { staffPatchSchema, staffPostSchema } from "@/lib/validations";
 
 export const dynamic = "force-dynamic";
 
-// GET: Obtener lista de personal (cajeros/administradores, meseros y PIN de auditoría)
+async function isWaiterPinTaken(pin: string, excludeWaiterId?: string): Promise<boolean> {
+  const waiters = await prisma.waiter.findMany({
+    where: excludeWaiterId ? { id: { not: excludeWaiterId } } : undefined,
+    select: { id: true, pin: true },
+  });
+  for (const w of waiters) {
+    if (await comparePin(pin, w.pin)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// GET: Obtener lista de personal (exclusivo SUPER_ADMIN, sin exponer PINs en texto plano ni hashes)
 export async function GET() {
   try {
     const session = await getSessionUser();
-    if (!session || (session.role !== "SUPER_ADMIN" && session.role !== "ADMIN")) {
+    if (!session || session.role !== "SUPER_ADMIN") {
       return NextResponse.json(
-        { success: false, message: "No autorizado. Solo Super Admin.", error: "Forbidden" },
+        { success: false, message: "No autorizado. Exclusivo para Super Admin.", error: "Forbidden" },
         { status: 403 }
       );
     }
@@ -27,6 +41,12 @@ export async function GET() {
         orderBy: { createdAt: "asc" },
       }),
       prisma.waiter.findMany({
+        select: {
+          id: true,
+          name: true,
+          isActive: true,
+          createdAt: true,
+        },
         orderBy: { createdAt: "asc" },
       }),
       prisma.restaurantSettings.findFirst({
@@ -39,13 +59,13 @@ export async function GET() {
       data: {
         users,
         waiters,
-        adminPin: settings?.adminPin || "1234",
+        adminPinConfigured: Boolean(settings?.adminPin),
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Error al obtener lista de personal:", error);
     return NextResponse.json(
-      { success: false, message: error.message || "Error al obtener personal" },
+      { success: false, message: "Error al obtener personal" },
       { status: 500 }
     );
   }
@@ -62,23 +82,25 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = await request.json().catch(() => ({}));
-    const { action } = body;
+    const rawBody = await request.json().catch(() => null);
+    const parsed = staffPostSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, message: parsed.error.issues[0]?.message || "Datos inválidos." },
+        { status: 400 }
+      );
+    }
 
-    if (action === "CREATE_USER") {
-      const { username, name, password, role = "ADMIN" } = body;
-      if (!username || !password || password.length < 4) {
-        return NextResponse.json(
-          { success: false, message: "Usuario y contraseña (mínimo 4 caracteres) son obligatorios." },
-          { status: 400 }
-        );
-      }
+    const data = parsed.data;
+
+    if (data.action === "CREATE_USER") {
+      const { username, name, password, role } = data;
 
       const existing = await prisma.user.findFirst({
         where: {
           OR: [
-            { email: { equals: username.trim(), mode: "insensitive" } },
-            { name: { equals: username.trim(), mode: "insensitive" } },
+            { email: { equals: username, mode: "insensitive" } },
+            { name: { equals: username, mode: "insensitive" } },
           ],
         },
       });
@@ -93,10 +115,10 @@ export async function POST(request: Request) {
       const passwordHash = await hashPassword(password);
       const newUser = await prisma.user.create({
         data: {
-          email: username.trim(),
+          email: username,
           name: (name || username).trim(),
           passwordHash,
-          role: role === "SUPER_ADMIN" ? "SUPER_ADMIN" : "ADMIN",
+          role,
         },
         select: { id: true, email: true, name: true, role: true, createdAt: true },
       });
@@ -108,21 +130,24 @@ export async function POST(request: Request) {
       });
     }
 
-    if (action === "CREATE_WAITER") {
-      const { name, pin } = body;
-      if (!name?.trim() || !pin?.trim() || pin.length !== 4) {
+    if (data.action === "CREATE_WAITER") {
+      const { name, pin } = data;
+
+      if (await isWaiterPinTaken(pin)) {
         return NextResponse.json(
-          { success: false, message: "El nombre y un PIN numérico de 4 dígitos son obligatorios." },
+          { success: false, message: "Este PIN ya está asignado a otro mesero. Elige uno diferente." },
           { status: 400 }
         );
       }
 
+      const hashedPin = await hashPin(pin);
       const newWaiter = await prisma.waiter.create({
         data: {
-          name: name.trim(),
-          pin: pin.trim(),
+          name,
+          pin: hashedPin,
           isActive: true,
         },
+        select: { id: true, name: true, isActive: true, createdAt: true },
       });
 
       return NextResponse.json({
@@ -133,10 +158,10 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json({ success: false, message: "Acción no reconocida." }, { status: 400 });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Error en staff POST:", error);
     return NextResponse.json(
-      { success: false, message: error.message || "Error al procesar solicitud" },
+      { success: false, message: "Error al procesar solicitud" },
       { status: 500 }
     );
   }
@@ -153,18 +178,19 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const body = await request.json().catch(() => ({}));
-    const { action } = body;
+    const rawBody = await request.json().catch(() => null);
+    const parsed = staffPatchSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, message: parsed.error.issues[0]?.message || "Datos inválidos." },
+        { status: 400 }
+      );
+    }
 
-    // 1. Cambiar contraseña de un usuario
-    if (action === "UPDATE_USER_PASSWORD") {
-      const { userId, newPassword } = body;
-      if (!userId || !newPassword || newPassword.length < 4) {
-        return NextResponse.json(
-          { success: false, message: "La nueva contraseña debe tener al menos 4 caracteres." },
-          { status: 400 }
-        );
-      }
+    const data = parsed.data;
+
+    if (data.action === "UPDATE_USER_PASSWORD") {
+      const { userId, newPassword } = data;
 
       const passwordHash = await hashPassword(newPassword);
       await prisma.user.update({
@@ -178,26 +204,28 @@ export async function PATCH(request: Request) {
       });
     }
 
-    // 2. Cambiar PIN o estado de mesero
-    if (action === "UPDATE_WAITER") {
-      const { waiterId, name, pin, isActive } = body;
-      if (!waiterId) {
-        return NextResponse.json({ success: false, message: "ID de mesero obligatorio." }, { status: 400 });
-      }
+    if (data.action === "UPDATE_WAITER") {
+      const { waiterId, name, pin, isActive } = data;
 
-      const updateData: any = {};
-      if (name !== undefined) updateData.name = name.trim();
-      if (pin !== undefined) {
-        if (pin.length !== 4) {
-          return NextResponse.json({ success: false, message: "El PIN debe ser de 4 dígitos." }, { status: 400 });
-        }
-        updateData.pin = pin.trim();
+      const updateData: { name?: string; pin?: string; isActive?: boolean } = {};
+      if (name !== undefined) {
+        updateData.name = name;
       }
-      if (isActive !== undefined) updateData.isActive = Boolean(isActive);
+      if (pin !== undefined && pin !== "") {
+        if (await isWaiterPinTaken(pin, waiterId)) {
+          return NextResponse.json(
+            { success: false, message: "Este PIN ya está asignado a otro mesero." },
+            { status: 400 }
+          );
+        }
+        updateData.pin = await hashPin(pin);
+      }
+      if (isActive !== undefined) updateData.isActive = isActive;
 
       const updated = await prisma.waiter.update({
         where: { id: waiterId },
         data: updateData,
+        select: { id: true, name: true, isActive: true, createdAt: true },
       });
 
       return NextResponse.json({
@@ -207,39 +235,33 @@ export async function PATCH(request: Request) {
       });
     }
 
-    // 3. Cambiar PIN maestro de auditoría
-    if (action === "UPDATE_ADMIN_PIN") {
-      const { newPin } = body;
-      if (!newPin || String(newPin).trim().length !== 4) {
-        return NextResponse.json(
-          { success: false, message: "El PIN de auditoría debe ser de 4 dígitos exactos." },
-          { status: 400 }
-        );
-      }
+    if (data.action === "UPDATE_ADMIN_PIN") {
+      const cleanPin = data.newPin;
 
+      const hashedPin = await hashPin(cleanPin);
       const settings = await prisma.restaurantSettings.findFirst();
       if (settings) {
         await prisma.restaurantSettings.update({
           where: { id: settings.id },
-          data: { adminPin: String(newPin).trim() },
+          data: { adminPin: hashedPin },
         });
       } else {
         await prisma.restaurantSettings.create({
-          data: { adminPin: String(newPin).trim() },
+          data: { adminPin: hashedPin },
         });
       }
 
       return NextResponse.json({
         success: true,
-        message: `PIN de auditoría actualizado a ${newPin}.`,
+        message: "PIN de auditoría actualizado y cifrado correctamente.",
       });
     }
 
     return NextResponse.json({ success: false, message: "Acción no reconocida." }, { status: 400 });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Error en staff PATCH:", error);
     return NextResponse.json(
-      { success: false, message: error.message || "Error al actualizar" },
+      { success: false, message: "Error al actualizar" },
       { status: 500 }
     );
   }
@@ -273,15 +295,19 @@ export async function DELETE(request: Request) {
     }
 
     if (waiterId) {
+      await prisma.tableSession.updateMany({
+        where: { waiterId },
+        data: { waiterId: null },
+      });
       await prisma.waiter.delete({ where: { id: waiterId } });
       return NextResponse.json({ success: true, message: "Mesero eliminado exitosamente." });
     }
 
     return NextResponse.json({ success: false, message: "Parámetro no especificado." }, { status: 400 });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Error en staff DELETE:", error);
     return NextResponse.json(
-      { success: false, message: error.message || "Error al eliminar" },
+      { success: false, message: "Error al eliminar" },
       { status: 500 }
     );
   }

@@ -5,17 +5,23 @@ import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Plus, Trash2, ArrowLeft, Loader2, Save, Image as ImageIcon } from "lucide-react";
 import { toast } from "sonner";
-import { Portion } from "@/types";
+import { SmartImage } from "@/components/common/SmartImage";
+import { DishItem, ItemBadge, Portion } from "@/types";
 
 interface DishFormProps {
-  initialData?: any;
+  initialData?: DishItem | null;
   isEditing?: boolean;
+}
+
+interface AdminCategoryOption {
+  id: string;
+  name: string;
 }
 
 export function DishForm({ initialData, isEditing = false }: DishFormProps) {
   const router = useRouter();
 
-  const [categoryId, setCategoryId] = useState(initialData?.categoryId || "");
+  const [selectedCategoryId, setCategoryId] = useState(initialData?.categoryId || "");
   const [name, setName] = useState(initialData?.name || "");
   const [description, setDescription] = useState(initialData?.description || "");
   const [basePrice, setBasePrice] = useState(initialData?.basePrice?.toString() || "");
@@ -35,7 +41,7 @@ export function DishForm({ initialData, isEditing = false }: DishFormProps) {
     initialData?.preparationTime ? initialData.preparationTime.toString() : ""
   );
   const [portions, setPortions] = useState<Portion[]>(
-    initialData?.portions?.map((p: any) => ({
+    initialData?.portions?.map((p: Portion) => ({
       label: p.label,
       price: p.price,
       isDefault: p.isDefault,
@@ -44,19 +50,16 @@ export function DishForm({ initialData, isEditing = false }: DishFormProps) {
 
   const [loading, setLoading] = useState(false);
 
-  const { data: categories = [] } = useQuery({
+  const { data: categories = [] } = useQuery<AdminCategoryOption[]>({
     queryKey: ["admin-categories"],
     queryFn: async () => {
       const res = await fetch("/api/admin/categories");
       const json = await res.json();
-      return json.data || [];
+      return (json.data || []) as AdminCategoryOption[];
     },
   });
 
-  // Si no hay categoría seleccionada y ya cargaron las categorías
-  if (!categoryId && categories.length > 0) {
-    setCategoryId(categories[0].id);
-  }
+  const categoryId = selectedCategoryId || categories[0]?.id || "";
 
   const handleAddPortion = () => {
     setPortions([
@@ -69,7 +72,11 @@ export function DishForm({ initialData, isEditing = false }: DishFormProps) {
     setPortions(portions.filter((_, i) => i !== index));
   };
 
-  const handlePortionChange = (index: number, field: keyof Portion, value: any) => {
+  const handlePortionChange = (
+    index: number,
+    field: keyof Portion,
+    value: string | number | boolean
+  ) => {
     setPortions(
       portions.map((portion, i) => {
         if (i === index) {
@@ -107,10 +114,11 @@ export function DishForm({ initialData, isEditing = false }: DishFormProps) {
     };
 
     try {
-      const url = isEditing
-        ? `/api/admin/dishes/${initialData.id}`
-        : "/api/admin/dishes";
-      const method = isEditing ? "PUT" : "POST";
+      const url =
+        isEditing && initialData
+          ? `/api/admin/dishes/${initialData.id}`
+          : "/api/admin/dishes";
+      const method = isEditing && initialData ? "PUT" : "POST";
 
       const res = await fetch(url, {
         method,
@@ -165,7 +173,7 @@ export function DishForm({ initialData, isEditing = false }: DishFormProps) {
               onChange={(e) => setCategoryId(e.target.value)}
               className="w-full bg-[#14161a] border border-gray-800 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-orange-500"
             >
-              {categories.map((cat: any) => (
+              {categories.map((cat: AdminCategoryOption) => (
                 <option key={cat.id} value={cat.id}>
                   {cat.name}
                 </option>
@@ -308,9 +316,11 @@ export function DishForm({ initialData, isEditing = false }: DishFormProps) {
               className="flex-1 bg-[#14161a] border border-gray-800 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-amber-500 font-mono"
             />
             {imageUrl && (
-              <img
+              <SmartImage
                 src={imageUrl}
                 alt="Vista previa"
+                width={44}
+                height={44}
                 className="w-11 h-11 rounded-xl object-cover border border-gray-800"
               />
             )}
@@ -323,7 +333,7 @@ export function DishForm({ initialData, isEditing = false }: DishFormProps) {
             <label className="text-xs font-bold text-gray-300">Distintivo (Badge)</label>
             <select
               value={badge}
-              onChange={(e) => setBadge(e.target.value)}
+              onChange={(e) => setBadge(e.target.value as ItemBadge)}
               className="w-full bg-[#14161a] border border-gray-800 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-orange-500"
             >
               <option value="NONE">Sin Distintivo</option>
@@ -384,7 +394,7 @@ export function DishForm({ initialData, isEditing = false }: DishFormProps) {
               {portions.map((portion, idx) => (
                 <div
                   key={idx}
-                  className="flex items-center gap-2 p-2.5 bg-[#14161a] border border-gray-800 rounded-xl"
+                  className="flex flex-wrap sm:flex-nowrap items-center gap-2 p-2.5 bg-[#14161a] border border-gray-800 rounded-xl"
                 >
                   <input
                     type="text"
@@ -394,7 +404,7 @@ export function DishForm({ initialData, isEditing = false }: DishFormProps) {
                       handlePortionChange(idx, "label", e.target.value)
                     }
                     placeholder="Etiqueta (ej: 1/2 Pollo)"
-                    className="flex-1 bg-transparent border-b border-gray-700 px-2 py-1 text-xs text-white focus:outline-none focus:border-orange-500"
+                    className="flex-1 min-w-[140px] bg-transparent border-b border-gray-700 px-2 py-1 text-xs text-white focus:outline-none focus:border-orange-500"
                   />
                   <input
                     type="number"

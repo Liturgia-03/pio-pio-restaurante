@@ -1,145 +1,121 @@
 import { NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
-import { getBogotaPeriodBounds } from "@/lib/formatters";
+import { getSessionUser } from "@/lib/auth";
+import { EXPENSE_CATEGORIES } from "@/lib/caja-helpers";
+import {
+  createExpenseRecord,
+  deleteExpenseRecord,
+  listExpenses,
+} from "@/services/caja.service";
 
 export const dynamic = "force-dynamic";
 
-// GET: Listar gastos con filtros opcionales (período: día, semana, mes, año, personalizado)
 export async function GET(request: Request) {
   try {
+    const authUser = await getSessionUser();
+    if (!authUser || (authUser.role !== "ADMIN" && authUser.role !== "SUPER_ADMIN")) {
+      return NextResponse.json({ success: false, message: "No autorizado" }, { status: 401 });
+    }
+
     const { searchParams } = new URL(request.url);
-    const period = searchParams.get("period"); // "day" | "week" | "month" | "year" | "custom"
-    const targetDateStr = searchParams.get("date");
-    const startParam = searchParams.get("startDate");
-    const endParam = searchParams.get("endDate");
-    const shiftId = searchParams.get("shiftId");
-    const category = searchParams.get("category");
-    const limitParam = searchParams.get("limit");
-
-    const where: any = {};
-    if (shiftId) where.cashShiftId = shiftId;
-    if (category && category !== "ALL") where.category = category;
-
-    let periodBounds: { startDate: Date; endDate: Date } | null = null;
-    if (period) {
-      periodBounds = getBogotaPeriodBounds(period, targetDateStr, startParam, endParam);
-      where.date = {
-        gte: periodBounds.startDate,
-        lte: periodBounds.endDate,
-      };
-    }
-
-    const takeLimit = limitParam ? parseInt(limitParam, 10) : (period ? undefined : 100);
-
-    const expenses = await prisma.expense.findMany({
-      where,
-      orderBy: { date: "desc" },
-      ...(takeLimit ? { take: takeLimit } : {}),
-      include: {
-        cashShift: {
-          select: {
-            id: true,
-            status: true,
-            openedBy: true,
-          },
-        },
-      },
+    const result = await listExpenses({
+      period: searchParams.get("period"),
+      targetDateStr: searchParams.get("date"),
+      startParam: searchParams.get("startDate"),
+      endParam: searchParams.get("endDate"),
+      shiftId: searchParams.get("shiftId"),
+      category: searchParams.get("category"),
+      limitParam: searchParams.get("limit"),
     });
-
-    // Calcular resumen consolidado
-    let totalAmount = 0;
-    let totalCash = 0;
-    let totalTransfer = 0;
-    for (const exp of expenses) {
-      const amt = Number(exp.amount) || 0;
-      totalAmount += amt;
-      if (exp.paymentMethod === "CASH") {
-        totalCash += amt;
-      } else {
-        totalTransfer += amt;
-      }
-    }
 
     return NextResponse.json({
       success: true,
-      data: expenses,
-      summary: {
-        totalAmount,
-        totalCash,
-        totalTransfer,
-        count: expenses.length,
-      },
-      periodBounds: periodBounds ? {
-        startDate: periodBounds.startDate.toISOString(),
-        endDate: periodBounds.endDate.toISOString(),
-      } : null,
+      data: result.data,
+      summary: result.summary,
+      periodBounds: result.periodBounds,
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Error al obtener gastos:", error);
     return NextResponse.json(
-      { success: false, message: error.message || "Error al obtener gastos" },
+      { success: false, message: "Error al obtener gastos" },
       { status: 500 }
     );
   }
 }
 
-// POST: Registrar nuevo gasto de caja menor o transferencia
 export async function POST(request: Request) {
   try {
-    const body = await request.json().catch(() => ({}));
-    const {
-      category = "VARIOS",
-      description,
-      amount,
-      paymentMethod = "CASH",
-      responsible = "Admin en Caja",
-      receiptNumber = null,
-      date = null,
-    } = body;
+    const authUser = await getSessionUser();
+    if (!authUser || (authUser.role !== "ADMIN" && authUser.role !== "SUPER_ADMIN")) {
+      return NextResponse.json({ success: false, message: "No autorizado" }, { status: 401 });
+    }
 
-    if (!description || !amount || Number(amount) <= 0) {
+    const body = await request.json().catch(() => ({}));
+    const rawCategory = String(body.category || "VARIOS").trim();
+    const category = Object.prototype.hasOwnProperty.call(EXPENSE_CATEGORIES, rawCategory)
+      ? rawCategory
+      : "VARIOS";
+    const description = typeof body.description === "string" ? body.description.trim() : "";
+    const amount = Number(body.amount);
+    const paymentMethod = body.paymentMethod === "TRANSFER" ? "TRANSFER" : "CASH";
+    const requestedResponsible =
+      typeof body.responsible === "string" ? body.responsible.trim() : "";
+    const responsible =
+      requestedResponsible && requestedResponsible !== authUser.name
+        ? `${requestedResponsible} (${authUser.name})`
+        : authUser.name || "Admin en Caja";
+    const receiptNumber =
+      typeof body.receiptNumber === "string" ? body.receiptNumber.trim() || null : null;
+
+    if (!description || !Number.isFinite(amount) || amount <= 0) {
       return NextResponse.json(
-        { success: false, message: "Descripción y monto válido son requeridos" },
+        { success: false, message: "Descripción y monto finito positivo son requeridos" },
         { status: 400 }
       );
     }
 
-    // Buscar si hay un turno de caja abierto para asociarlo automáticamente
-    const activeShift = await prisma.cashShift.findFirst({
-      where: { status: "OPEN" },
-      orderBy: { openedAt: "desc" },
-    });
+    let expenseDate = new Date();
+    if (body.date) {
+      const parsed = new Date(body.date);
+      if (isNaN(parsed.getTime())) {
+        return NextResponse.json(
+          { success: false, message: "Fecha de gasto inválida" },
+          { status: 400 }
+        );
+      }
+      expenseDate = parsed;
+    }
 
-    const expense = await prisma.expense.create({
-      data: {
-        category,
-        description: description.trim(),
-        amount: Number(amount),
-        paymentMethod: paymentMethod === "TRANSFER" ? "TRANSFER" : "CASH",
-        responsible: responsible?.trim() || "Admin en Caja",
-        receiptNumber: receiptNumber?.trim() || null,
-        date: date ? new Date(date) : new Date(),
-        cashShiftId: activeShift ? activeShift.id : null,
-      },
+    const expense = await createExpenseRecord({
+      category,
+      description,
+      amount,
+      paymentMethod,
+      responsible,
+      receiptNumber,
+      date: expenseDate,
     });
 
     return NextResponse.json({
       success: true,
-      message: `Gasto de $${Number(expense.amount).toLocaleString()} registrado exitosamente`,
+      message: `Gasto de $${expense.amount.toLocaleString()} registrado exitosamente`,
       data: expense,
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Error al registrar gasto:", error);
     return NextResponse.json(
-      { success: false, message: error.message || "Error al registrar gasto" },
+      { success: false, message: "Error al registrar gasto" },
       { status: 500 }
     );
   }
 }
 
-// DELETE: Eliminar un gasto
 export async function DELETE(request: Request) {
   try {
+    const authUser = await getSessionUser();
+    if (!authUser || (authUser.role !== "ADMIN" && authUser.role !== "SUPER_ADMIN")) {
+      return NextResponse.json({ success: false, message: "No autorizado" }, { status: 401 });
+    }
+
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
 
@@ -150,18 +126,21 @@ export async function DELETE(request: Request) {
       );
     }
 
-    await prisma.expense.delete({
-      where: { id },
+    const result = await deleteExpenseRecord({
+      id,
+      actorName: authUser.name || authUser.email,
+      isSuperAdmin: authUser.role === "SUPER_ADMIN",
     });
 
-    return NextResponse.json({
-      success: true,
-      message: "Gasto eliminado correctamente",
-    });
-  } catch (error: any) {
+    if ("error" in result) {
+      return NextResponse.json({ success: false, message: result.error }, { status: result.status });
+    }
+
+    return NextResponse.json({ success: true, message: "Gasto eliminado correctamente" });
+  } catch (error) {
     console.error("Error al eliminar gasto:", error);
     return NextResponse.json(
-      { success: false, message: error.message || "Error al eliminar gasto" },
+      { success: false, message: "Error al eliminar gasto" },
       { status: 500 }
     );
   }

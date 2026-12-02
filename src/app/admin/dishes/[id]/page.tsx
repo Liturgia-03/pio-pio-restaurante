@@ -3,6 +3,7 @@
 import { use, useEffect, useState } from "react";
 import { DishForm } from "@/components/admin/DishForm";
 import { Loader2 } from "lucide-react";
+import type { DishItem } from "@/types";
 
 export default function EditDishPage({
   params,
@@ -10,7 +11,7 @@ export default function EditDishPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = use(params);
-  const [dish, setDish] = useState<any>(null);
+  const [dish, setDish] = useState<DishItem | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {

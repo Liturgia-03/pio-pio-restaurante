@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import {
   Utensils,
   Plus,
@@ -9,26 +9,17 @@ import {
   Clock,
   ArrowRightLeft,
   CheckCircle2,
-  XCircle,
   AlertCircle,
   LogOut,
   Search,
-  Check,
   ChevronRight,
   ChevronLeft,
   UserCheck,
   CreditCard,
   X,
-  PlusCircle,
-  MinusCircle,
-  Hash,
   Flame,
   Star,
   Sparkles,
-  Tag,
-  ChevronDown,
-  ChevronUp,
-  Layers,
   LayoutGrid,
   BookOpen,
   Trash2,
@@ -37,10 +28,13 @@ import {
   ShoppingBag,
 } from "lucide-react";
 import { IconRenderer } from "@/components/common/IconRenderer";
+import { SmartImage } from "@/components/common/SmartImage";
 import { toast } from "sonner";
 import { formatTime } from "@/lib/formatters";
-import { TableCardData, TableStatus } from "@/types";
+import { OrderItemData, TableCardData } from "@/types";
 import { useBodyScrollLock } from "@/lib/use-body-scroll-lock";
+
+const emptySubscribe = () => () => {};
 
 interface WaiterUser {
   id: string;
@@ -100,7 +94,7 @@ export default function WaiterApp() {
   const [showAddDishModal, setShowAddDishModal] = useState<boolean>(false);
   const [searchDishQuery, setSearchDishQuery] = useState<string>("");
   const [selectedCategoryTab, setSelectedCategoryTab] = useState<string>("all");
-  const [isStagingExpanded, setIsStagingExpanded] = useState<boolean>(false);
+  const [, setIsStagingExpanded] = useState<boolean>(false);
   const [stagedItems, setStagedItems] = useState<
     {
       dishId: string;
@@ -133,19 +127,25 @@ export default function WaiterApp() {
   useBodyScrollLock(Boolean(showTableDetailModal || showAddDishModal || showTransferModal));
 
   // Estado de montaje en cliente (elimina hydration mismatch por extensiones del navegador)
-  const [isMounted, setIsMounted] = useState<boolean>(false);
+  const isMounted = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
 
   // Cargar sesión guardada de mesero
   useEffect(() => {
-    setIsMounted(true);
-    try {
-      const saved = localStorage.getItem("pio_waiter_session");
-      if (saved) {
-        setWaiter(JSON.parse(saved));
+    const timer = setTimeout(() => {
+      try {
+        const saved = localStorage.getItem("pio_waiter_session");
+        if (saved) {
+          setWaiter(JSON.parse(saved));
+        }
+      } catch {
+        // Ignorar error de parsing
       }
-    } catch {
-      // Ignorar error de parsing
-    }
+    }, 0);
+    return () => clearTimeout(timer);
   }, []);
 
   // Cargar mesas
@@ -153,6 +153,12 @@ export default function WaiterApp() {
     if (!silent) setIsLoadingTables(true);
     try {
       const res = await fetch("/api/tables");
+      if (res.status === 401) {
+        localStorage.removeItem("pio_waiter_session");
+        setWaiter(null);
+        toast.info("Inicia sesión con tu PIN para continuar");
+        return;
+      }
       const json = await res.json();
       if (json.success && json.data) {
         setTablesData(json.data.tables || []);
@@ -192,8 +198,10 @@ export default function WaiterApp() {
 
   useEffect(() => {
     if (waiter) {
-      fetchTables();
-      fetchMenu();
+      const initTimer = setTimeout(() => {
+        void fetchTables();
+        void fetchMenu();
+      }, 0);
 
       // Polling inteligente: solo consulta si la pestaña está activa y visible en pantalla
       const interval = setInterval(() => {
@@ -215,6 +223,7 @@ export default function WaiterApp() {
       }
 
       return () => {
+        clearTimeout(initTimer);
         clearInterval(interval);
         if (typeof document !== "undefined") {
           document.removeEventListener("visibilitychange", handleResume);
@@ -383,8 +392,8 @@ export default function WaiterApp() {
       setWaiter(waiterData);
       localStorage.setItem("pio_waiter_session", JSON.stringify(waiterData));
       toast.success(`¡Bienvenido(a), ${waiterData.name}!`);
-    } catch (err: any) {
-      toast.error(err.message || "Error al conectar con el servidor");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Error al conectar con el servidor");
       setPinInput("");
     } finally {
       setIsLoggingIn(false);
@@ -395,6 +404,7 @@ export default function WaiterApp() {
     setWaiter(null);
     setPinInput("");
     localStorage.removeItem("pio_waiter_session");
+    fetch("/api/waiter/logout", { method: "POST" }).catch(() => null);
     toast.info("Turno cerrado exitosamente");
   };
 
@@ -425,8 +435,8 @@ export default function WaiterApp() {
           : "Pedido QR rechazado"
       );
       await fetchTables(true);
-    } catch (err: any) {
-      toast.error(err.message || "Error al actualizar pedido");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Error al actualizar pedido");
     } finally {
       setActionLoading(false);
     }
@@ -447,8 +457,8 @@ export default function WaiterApp() {
 
       toast.success("¡Mesa asignada a tu turno exitosamente!");
       await fetchTables(true);
-    } catch (err: any) {
-      toast.error(err.message || "Error al asignarte la mesa");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Error al asignarte la mesa");
     } finally {
       setActionLoading(false);
     }
@@ -467,8 +477,8 @@ export default function WaiterApp() {
       toast.success(json.message || "¡Pedido entregado en mesa!");
       await fetchTables(true);
       setShowTableDetailModal(false);
-    } catch (err: any) {
-      toast.error(err.message || "Error al marcar como entregado");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Error al marcar como entregado");
     } finally {
       setActionLoading(false);
     }
@@ -486,8 +496,8 @@ export default function WaiterApp() {
 
       toast.success("Mesa marcada: Cliente pasando a pagar a Caja");
       await fetchTables(true);
-    } catch (err: any) {
-      toast.error(err.message || "Error al notificar cuenta");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Error al notificar cuenta");
     } finally {
       setActionLoading(false);
     }
@@ -511,8 +521,8 @@ export default function WaiterApp() {
       setTargetTableNumber("");
       setSelectedTable(null);
       await fetchTables(true);
-    } catch (err: any) {
-      toast.error(err.message || "Error al transferir mesa");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Error al transferir mesa");
     } finally {
       setActionLoading(false);
     }
@@ -535,9 +545,9 @@ export default function WaiterApp() {
         (it) => it.dishId === dish.id && it.portionLabel === portionLabel
       );
       if (existingIdx >= 0) {
-        const copy = [...prev];
-        copy[existingIdx].quantity += 1;
-        return copy;
+        return prev.map((it, idx) =>
+          idx === existingIdx ? { ...it, quantity: it.quantity + 1 } : it
+        );
       }
       return [
         ...prev,
@@ -562,59 +572,55 @@ export default function WaiterApp() {
     dishId: string,
     portionLabel?: string
   ) => {
-    setStagedItems((prev) => {
-      const existingIdx = prev.findIndex(
-        (it) => it.dishId === dishId && it.portionLabel === portionLabel
-      );
-      if (existingIdx < 0) return prev;
+    const existingItem = stagedItems.find(
+      (it) => it.dishId === dishId && it.portionLabel === portionLabel
+    );
 
-      const copy = [...prev];
-      if (copy[existingIdx].quantity > 1) {
-        copy[existingIdx].quantity -= 1;
-      } else {
-        copy.splice(existingIdx, 1);
-        toast.info("Plato quitado del pedido");
-      }
-      return copy;
-    });
+    setStagedItems((prev) =>
+      prev.flatMap((it) => {
+        if (it.dishId === dishId && it.portionLabel === portionLabel) {
+          return it.quantity > 1 ? [{ ...it, quantity: it.quantity - 1 }] : [];
+        }
+        return [it];
+      })
+    );
+
+    if (existingItem && existingItem.quantity <= 1) {
+      toast.info("Plato quitado del pedido");
+    }
   };
 
   // Modificar cantidad en comanda en borrador
   const handleUpdateStagedQuantity = (index: number, delta: number) => {
-    setStagedItems((prev) => {
-      const copy = [...prev];
-      const newQty = copy[index].quantity + delta;
-      if (newQty <= 0) {
-        const removed = copy.splice(index, 1);
-        if (removed.length > 0) {
-          toast.info(`Se quitó ${removed[0].dishName} del pedido`);
-        }
-      } else {
-        copy[index].quantity = newQty;
-      }
-      return copy;
-    });
+    const targetItem = stagedItems[index];
+
+    setStagedItems((prev) =>
+      prev.flatMap((it, idx) => {
+        if (idx !== index) return [it];
+        const newQty = it.quantity + delta;
+        return newQty > 0 ? [{ ...it, quantity: newQty }] : [];
+      })
+    );
+
+    if (targetItem && targetItem.quantity + delta <= 0) {
+      toast.info(`Se quitó ${targetItem.dishName} del pedido`);
+    }
   };
 
   // Quitar plato del carrito de pedido por completo
   const handleRemoveStagedItem = (index: number) => {
-    setStagedItems((prev) => {
-      const copy = [...prev];
-      const removed = copy.splice(index, 1);
-      if (removed.length > 0) {
-        toast.info(`Se quitó ${removed[0].dishName} del pedido`);
-      }
-      return copy;
-    });
+    const targetItem = stagedItems[index];
+    setStagedItems((prev) => prev.filter((_, idx) => idx !== index));
+    if (targetItem) {
+      toast.info(`Se quitó ${targetItem.dishName} del pedido`);
+    }
   };
 
   // Actualizar nota de cocina para un ítem
   const handleUpdateStagedNotes = (index: number, notes: string) => {
-    setStagedItems((prev) => {
-      const copy = [...prev];
-      copy[index].notes = notes;
-      return copy;
-    });
+    setStagedItems((prev) =>
+      prev.map((it, idx) => (idx === index ? { ...it, notes } : it))
+    );
   };
 
   // Confirmar Pedido: Se marcha a cocina y YA NO se puede quitar por el mesero
@@ -654,8 +660,8 @@ export default function WaiterApp() {
       setIsStagingExpanded(false);
       await fetchTables(true);
       setActiveBottomNav("all");
-    } catch (err: any) {
-      toast.error(err.message || "Error al confirmar pedido");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Error al confirmar pedido");
     } finally {
       setActionLoading(false);
     }
@@ -740,9 +746,12 @@ export default function WaiterApp() {
           {/* Logo Oficial de Pío Pío */}
           <div className="flex flex-col items-center">
             <div className="w-16 h-16 rounded-2xl overflow-hidden border-2 border-amber-500/50 shadow-lg shadow-amber-500/20 bg-amber-950/40 p-1 mb-3">
-              <img
+              <SmartImage
                 src="/logo-pio-pio.png"
                 alt="Pío Pío Asadero"
+                width={64}
+                height={64}
+                priority
                 className="w-full h-full object-cover rounded-xl"
               />
             </div>
@@ -820,9 +829,11 @@ export default function WaiterApp() {
         <div className="max-w-6xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="relative w-10 h-10 rounded-xl overflow-hidden border-2 border-amber-500/50 bg-amber-950/40 flex-shrink-0 shadow-md shadow-amber-500/10">
-              <img
+              <SmartImage
                 src="/logo-pio-pio.png"
                 alt="Pío Pío"
+                width={40}
+                height={40}
                 className="w-full h-full object-cover"
               />
             </div>
@@ -1187,7 +1198,7 @@ export default function WaiterApp() {
                             </div>
                             <span className="text-[10px] text-gray-400 font-medium">
                               {
-                                table.session.items.filter((it: any) => it.status !== "CANCELLED")
+                                table.session.items.filter((it: OrderItemData) => it.status !== "CANCELLED")
                                   .length
                               }{" "}
                               prod
@@ -1276,11 +1287,13 @@ export default function WaiterApp() {
                         key={dish.id}
                         className="bg-[#14161a] border border-gray-800 rounded-2xl p-3 flex gap-3 shadow-sm"
                       >
-                        <div className="w-16 h-16 rounded-xl overflow-hidden bg-gray-900 flex-shrink-0">
-                          <img
+                        <div className="relative w-16 h-16 rounded-xl overflow-hidden bg-gray-900 flex-shrink-0">
+                          <SmartImage
                             src={dish.imageUrl || "/logo-pio-pio.png"}
                             alt={dish.name}
-                            className="w-full h-full object-cover"
+                            fill
+                            sizes="64px"
+                            className="object-cover"
                           />
                         </div>
                         <div className="flex-1 min-w-0">
@@ -1520,11 +1533,13 @@ export default function WaiterApp() {
 
                               {/* Foto del plato */}
                               {dishObj?.imageUrl ? (
-                                <div className="w-12 h-12 rounded-xl overflow-hidden bg-gray-900 flex-shrink-0 border border-gray-800">
-                                  <img
+                                <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-gray-900 flex-shrink-0 border border-gray-800">
+                                  <SmartImage
                                     src={dishObj.imageUrl}
                                     alt={item.dishName}
-                                    className="w-full h-full object-cover"
+                                    fill
+                                    sizes="48px"
+                                    className="object-cover"
                                   />
                                 </div>
                               ) : (
@@ -1644,7 +1659,7 @@ export default function WaiterApp() {
                     </button>
 
                     <p className="text-[10px] text-gray-400 text-center font-semibold">
-                      ⚠️ Al pulsar "Confirmar Pedido" los platos se marcharán a cocina y quedarán fijados en la comanda de la mesa.
+                      ⚠️ Al pulsar &quot;Confirmar Pedido&quot; los platos se marcharán a cocina y quedarán fijados en la comanda de la mesa.
                     </p>
                   </div>
                 </div>
@@ -1657,12 +1672,12 @@ export default function WaiterApp() {
       {/* ========================================================================= */}
       {/* BARRA DE NAVEGACIÓN INFERIOR (PERMANENTEMENTE VISIBLE CON Z-INDEX 50) */}
       {/* ========================================================================= */}
-      <nav className="fixed bottom-0 inset-x-0 z-50 h-16 bg-[#14161a]/98 backdrop-blur-md border-t border-gray-800 py-1 px-1.5 sm:px-3 flex justify-around items-center shadow-2xl">
+      <nav className="fixed bottom-0 inset-x-0 z-50 h-16 pb-[env(safe-area-inset-bottom)] bg-[#14161a]/98 backdrop-blur-md border-t border-gray-800 py-1 px-1 sm:px-3 flex justify-around items-center shadow-2xl">
         {/* 1. Salón */}
         <button
           type="button"
           onClick={() => handleBottomNavClick("all")}
-          className={`flex flex-col items-center gap-0.5 py-1 px-2 rounded-2xl transition-all ${
+          className={`flex-1 min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 px-1 rounded-2xl transition-all ${
             activeBottomNav === "all"
               ? "text-amber-400 font-black scale-105"
               : "text-gray-400 hover:text-gray-200"
@@ -1676,7 +1691,7 @@ export default function WaiterApp() {
         <button
           type="button"
           onClick={() => handleBottomNavClick("pending")}
-          className={`relative flex flex-col items-center gap-0.5 py-1 px-2 rounded-2xl transition-all ${
+          className={`relative flex-1 min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 px-1 rounded-2xl transition-all ${
             activeBottomNav === "pending"
               ? "text-amber-400 font-black scale-105"
               : "text-gray-400 hover:text-gray-200"
@@ -1685,7 +1700,7 @@ export default function WaiterApp() {
           <AlertCircle className="w-5 h-5" />
           <span className="text-[9px] sm:text-[10px]">Pendientes</span>
           {(counts?.pending || 0) > 0 && (
-            <span className="absolute -top-1 right-0.5 w-4 h-4 rounded-full bg-amber-500 text-black text-[9px] font-black flex items-center justify-center animate-bounce shadow-md">
+            <span className="absolute top-0.5 right-1.5 w-4 h-4 rounded-full bg-amber-500 text-black text-[9px] font-black flex items-center justify-center animate-bounce shadow-md">
               {counts.pending}
             </span>
           )}
@@ -1695,7 +1710,7 @@ export default function WaiterApp() {
         <button
           type="button"
           onClick={() => handleBottomNavClick("order")}
-          className={`relative flex flex-col items-center gap-0.5 py-1 px-2.5 rounded-2xl transition-all ${
+          className={`relative flex-1 min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 px-1 rounded-2xl transition-all ${
             activeBottomNav === "order"
               ? "text-amber-400 font-black scale-105"
               : stagedCount > 0
@@ -1718,7 +1733,7 @@ export default function WaiterApp() {
         <button
           type="button"
           onClick={() => handleBottomNavClick("active")}
-          className={`flex flex-col items-center gap-0.5 py-1 px-2 rounded-2xl transition-all ${
+          className={`flex-1 min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 px-1 rounded-2xl transition-all ${
             activeBottomNav === "active"
               ? "text-blue-400 font-black scale-105"
               : "text-gray-400 hover:text-gray-200"
@@ -1732,7 +1747,7 @@ export default function WaiterApp() {
         <button
           type="button"
           onClick={() => handleBottomNavClick("menu")}
-          className={`flex flex-col items-center gap-0.5 py-1 px-2 rounded-2xl transition-all ${
+          className={`flex-1 min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 px-1 rounded-2xl transition-all ${
             activeBottomNav === "menu"
               ? "text-amber-400 font-black scale-105"
               : "text-gray-400 hover:text-gray-200"
@@ -1746,7 +1761,7 @@ export default function WaiterApp() {
         <button
           type="button"
           onClick={() => handleBottomNavClick("profile")}
-          className={`flex flex-col items-center gap-0.5 py-1 px-2 rounded-2xl transition-all ${
+          className={`flex-1 min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 px-1 rounded-2xl transition-all ${
             activeBottomNav === "profile"
               ? "text-amber-400 font-black scale-105"
               : "text-gray-400 hover:text-gray-200"
@@ -1903,8 +1918,8 @@ export default function WaiterApp() {
 
                   <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
                     {selectedTable.session.items
-                      .filter((item: any) => item.status !== "CANCELLED")
-                      .map((item: any) => (
+                      .filter((item: OrderItemData) => item.status !== "CANCELLED")
+                      .map((item: OrderItemData) => (
                         <div
                           key={item.id}
                           className="p-3 bg-[#181b20] border border-gray-800 rounded-2xl flex items-center justify-between gap-2 shadow-sm"
@@ -1925,7 +1940,7 @@ export default function WaiterApp() {
                             </div>
                             {item.notes && (
                               <span className="text-[10px] text-amber-300/90 block italic mt-0.5">
-                                "{item.notes}"
+                                &quot;{item.notes}&quot;
                               </span>
                             )}
                             <span className="text-[9px] text-gray-500 block mt-0.5">
@@ -2246,14 +2261,15 @@ export default function WaiterApp() {
                     >
                       {/* Foto Gastronómica del Plato */}
                       <div className="relative w-22 h-22 sm:w-24 sm:h-24 flex-shrink-0 rounded-2xl overflow-hidden bg-gray-900 border border-gray-800 shadow-sm">
-                        <img
+                        <SmartImage
                           src={
                             dish.imageUrl ||
                             "https://images.unsplash.com/photo-1598103442097-8b74394b95c6?q=80&w=300&auto=format&fit=crop"
                           }
                           alt={dish.name}
-                          loading="lazy"
-                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          fill
+                          sizes="96px"
+                          className="object-cover transition-transform duration-300 group-hover:scale-105"
                         />
                         {totalStagedForDish > 0 && (
                           <div className="absolute top-1 right-1 bg-amber-500 text-black text-[10px] font-black px-1.5 py-0.5 rounded-full shadow-lg animate-pulse">

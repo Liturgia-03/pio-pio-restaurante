@@ -73,7 +73,7 @@ export interface PromoModalData {
   showOncePerSession: boolean;
 }
 
-export interface ApiResponse<T = any> {
+export interface ApiResponse<T = unknown> {
   success: boolean;
   data: T | null;
   message: string;
@@ -87,7 +87,7 @@ export type ItemStatus = "PENDING_CONFIRMATION" | "CONFIRMED" | "CANCELLED";
 export interface WaiterItem {
   id: string;
   name: string;
-  pin: string;
+  pin?: string;
   isActive: boolean;
   createdAt?: string;
 }

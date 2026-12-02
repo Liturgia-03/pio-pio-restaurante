@@ -1,66 +1,128 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import {
+  comparePin,
+  hashPin,
+  isPinHashed,
+  signWaiterToken,
+  WAITER_COOKIE_NAME,
+} from "@/lib/auth";
+import { checkRateLimit, getClientIp, resetRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
-    const waiterId = String(body.waiterId || "").trim();
-    const pin = String(body.pin || "").trim();
+    const ip = getClientIp(request);
+    const rateKey = `waiter_auth:${ip}`;
+    const rate = checkRateLimit(rateKey, 8, 10 * 60 * 1000); // Máx 8 intentos por IP cada 10 min
 
-    if (!pin) {
+    if (!rate.allowed) {
       return NextResponse.json(
-        { success: false, message: "Debes ingresar tu PIN de 4 dígitos" },
+        {
+          success: false,
+          message: `Demasiados intentos con PIN. Espera ${rate.retryAfterSeconds} segundos.`,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rate.retryAfterSeconds) },
+        }
+      );
+    }
+
+    const body = await request.json().catch(() => null);
+    if (!body) {
+      return NextResponse.json(
+        { success: false, message: "Solicitud inválida" },
         { status: 400 }
       );
     }
 
-    let waiter = null;
+    const waiterId = String(body.waiterId || "").trim();
+    const pin = String(body.pin || "").trim();
+
+    if (!/^\d{4}$/.test(pin)) {
+      return NextResponse.json(
+        { success: false, message: "El PIN debe ser numérico de 4 dígitos" },
+        { status: 400 }
+      );
+    }
+
+    let matchedWaiter: { id: string; name: string; pin: string; isActive: boolean } | null = null;
+
     if (waiterId) {
-      waiter = await prisma.waiter.findUnique({
+      const candidate = await prisma.waiter.findUnique({
         where: { id: waiterId },
       });
-      if (!waiter || !waiter.isActive) {
-        return NextResponse.json(
-          { success: false, message: "Mesero no encontrado o inactivo" },
-          { status: 404 }
-        );
-      }
-      if (waiter.pin !== pin) {
-        return NextResponse.json(
-          { success: false, message: "PIN incorrecto. Intenta de nuevo" },
-          { status: 401 }
-        );
+      if (candidate && candidate.isActive) {
+        const isValid = await comparePin(pin, candidate.pin);
+        if (isValid) {
+          matchedWaiter = candidate;
+        }
       }
     } else {
-      // Búsqueda directa por PIN táctil en el teclado de salón
-      waiter = await prisma.waiter.findFirst({
-        where: {
-          pin,
-          isActive: true,
-        },
+      const activeWaiters = await prisma.waiter.findMany({
+        where: { isActive: true },
+        orderBy: { createdAt: "asc" },
       });
 
-      if (!waiter) {
-        return NextResponse.json(
-          { success: false, message: "PIN no reconocido o mesero inactivo" },
-          { status: 401 }
-        );
+      for (const candidate of activeWaiters) {
+        const isValid = await comparePin(pin, candidate.pin);
+        if (isValid) {
+          matchedWaiter = candidate;
+          break;
+        }
       }
     }
 
-    return NextResponse.json({
+    if (!matchedWaiter) {
+      return NextResponse.json(
+        { success: false, message: "PIN incorrecto o mesero inactivo" },
+        { status: 401 }
+      );
+    }
+
+    // Migración transparente a bcrypt si el PIN aún estaba en texto plano
+    if (!isPinHashed(matchedWaiter.pin)) {
+      const hashed = await hashPin(pin);
+      await prisma.waiter.update({
+        where: { id: matchedWaiter.id },
+        data: { pin: hashed },
+      }).catch(() => null);
+    }
+
+    resetRateLimit(rateKey);
+
+    const token = await signWaiterToken({
+      waiterId: matchedWaiter.id,
+      name: matchedWaiter.name,
+      role: "WAITER",
+    });
+
+    const response = NextResponse.json({
       success: true,
-      message: `¡Bienvenido(a), ${waiter.name}!`,
+      message: `¡Bienvenido(a), ${matchedWaiter.name}!`,
       data: {
-        id: waiter.id,
-        name: waiter.name,
+        id: matchedWaiter.id,
+        name: matchedWaiter.name,
       },
     });
-  } catch (error: any) {
+
+    response.cookies.set({
+      name: WAITER_COOKIE_NAME,
+      value: token,
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: 60 * 60 * 16, // 16 horas de turno
+      path: "/",
+    });
+
+    return response;
+  } catch (error) {
+    console.error("Error en autenticación de mesero:", error);
     return NextResponse.json(
-      { success: false, message: "Error en autenticación", error: error.message },
+      { success: false, message: "Error en autenticación" },
       { status: 500 }
     );
   }

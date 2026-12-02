@@ -1,9 +1,8 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  FolderTree,
   Plus,
   ArrowUp,
   ArrowDown,
@@ -15,7 +14,26 @@ import {
   Image as ImageIcon,
 } from "lucide-react";
 import { IconRenderer } from "@/components/common/IconRenderer";
+import { SmartImage } from "@/components/common/SmartImage";
 import { toast } from "sonner";
+
+interface CategoryFormPayload {
+  name: string;
+  description: string | null;
+  iconName: string;
+  imageUrl: string | null;
+  isActive: boolean;
+}
+
+interface AdminCategoryRecord {
+  id: string;
+  name: string;
+  description?: string | null;
+  iconName?: string | null;
+  imageUrl?: string | null;
+  isActive: boolean;
+  _count?: { dishes: number };
+}
 
 export default function AdminCategoriesPage() {
   const queryClient = useQueryClient();
@@ -30,8 +48,21 @@ export default function AdminCategoriesPage() {
   const [isUploading, setIsUploading] = useState(false);
   const [isActive, setIsActive] = useState(true);
 
+  const resetForm = useCallback(() => {
+    setIsCreating(false);
+    setEditingId(null);
+    setName("");
+    setDescription("");
+    setIconName("Flame");
+    setImageUrl("");
+    setIsUploading(false);
+    setIsActive(true);
+  }, []);
+
   const isFormOpenRef = useRef(false);
-  isFormOpenRef.current = isCreating || editingId !== null;
+  useEffect(() => {
+    isFormOpenRef.current = isCreating || editingId !== null;
+  }, [isCreating, editingId]);
 
   // Manejar el botón Atrás del celular para cerrar el formulario sin salir de la página
   useEffect(() => {
@@ -42,14 +73,14 @@ export default function AdminCategoriesPage() {
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, []);
+  }, [resetForm]);
 
-  const { data: categories = [], isLoading } = useQuery({
+  const { data: categories = [], isLoading } = useQuery<AdminCategoryRecord[]>({
     queryKey: ["admin-categories"],
     queryFn: async () => {
       const res = await fetch("/api/admin/categories");
       const json = await res.json();
-      return json.data || [];
+      return (json.data || []) as AdminCategoryRecord[];
     },
   });
 
@@ -86,7 +117,7 @@ export default function AdminCategoriesPage() {
 
   // Crear categoría
   const createMutation = useMutation({
-    mutationFn: async (payload: any) => {
+    mutationFn: async (payload: CategoryFormPayload) => {
       const res = await fetch("/api/admin/categories", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -102,12 +133,13 @@ export default function AdminCategoriesPage() {
       toast.success("Categoría creada");
       handleCloseForm();
     },
-    onError: (err: any) => toast.error(err.message || "Error al crear categoría"),
+    onError: (err: unknown) =>
+      toast.error(err instanceof Error ? err.message : "Error al crear categoría"),
   });
 
   // Actualizar categoría
   const updateMutation = useMutation({
-    mutationFn: async ({ id, payload }: { id: string; payload: any }) => {
+    mutationFn: async ({ id, payload }: { id: string; payload: CategoryFormPayload }) => {
       const res = await fetch(`/api/admin/categories/${id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -123,7 +155,8 @@ export default function AdminCategoriesPage() {
       toast.success("Categoría actualizada");
       handleCloseForm();
     },
-    onError: (err: any) => toast.error(err.message || "Error al actualizar"),
+    onError: (err: unknown) =>
+      toast.error(err instanceof Error ? err.message : "Error al actualizar"),
   });
 
   // Eliminar categoría
@@ -139,19 +172,9 @@ export default function AdminCategoriesPage() {
       queryClient.invalidateQueries({ queryKey: ["public-menu"] });
       toast.success("Categoría eliminada");
     },
-    onError: (err: any) => toast.error(err.message || "Error al eliminar categoría"),
+    onError: (err: unknown) =>
+      toast.error(err instanceof Error ? err.message : "Error al eliminar categoría"),
   });
-
-  const resetForm = () => {
-    setIsCreating(false);
-    setEditingId(null);
-    setName("");
-    setDescription("");
-    setIconName("Flame");
-    setImageUrl("");
-    setIsUploading(false);
-    setIsActive(true);
-  };
 
   const handleCloseForm = () => {
     if (typeof window !== "undefined" && window.history.state?.pioAdminCategoryForm) {
@@ -168,7 +191,7 @@ export default function AdminCategoriesPage() {
     setIsCreating(true);
   };
 
-  const handleStartEdit = (cat: any) => {
+  const handleStartEdit = (cat: AdminCategoryRecord) => {
     if (typeof window !== "undefined") {
       window.history.pushState({ pioAdminCategoryForm: true }, "");
     }
@@ -336,9 +359,11 @@ export default function AdminCategoriesPage() {
               />
               {imageUrl && (
                 <div className="relative group w-10 h-10 rounded-xl overflow-hidden border border-orange-500/40 flex-shrink-0">
-                  <img
+                  <SmartImage
                     src={imageUrl}
                     alt="Vista previa"
+                    width={40}
+                    height={40}
                     className="w-full h-full object-cover"
                   />
                   <button
@@ -384,16 +409,18 @@ export default function AdminCategoriesPage() {
         </div>
       ) : (
         <div className="space-y-2.5">
-          {categories.map((cat: any, index: number) => (
+          {categories.map((cat: AdminCategoryRecord, index: number) => (
             <div
               key={cat.id}
               className="flex items-center justify-between p-3.5 bg-[#181b20] border border-gray-800 hover:border-gray-700/80 rounded-2xl gap-3 transition-all duration-300 ease-out hover:shadow-md"
             >
               <div className="flex items-center gap-3 min-w-0">
                 {cat.imageUrl ? (
-                  <img
+                  <SmartImage
                     src={cat.imageUrl}
                     alt={cat.name}
+                    width={40}
+                    height={40}
                     className="w-10 h-10 rounded-xl object-cover border border-orange-500/30 flex-shrink-0"
                   />
                 ) : (

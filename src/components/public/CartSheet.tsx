@@ -2,7 +2,9 @@
 
 import { useState, useEffect } from "react";
 import { useCart } from "@/context/CartContext";
+import { useBodyScrollLock } from "@/lib/use-body-scroll-lock";
 import { formatPrice } from "@/lib/formatters";
+import { SmartImage } from "@/components/common/SmartImage";
 import {
   X,
   Plus,
@@ -21,9 +23,7 @@ import {
   Bell,
   Receipt,
   Sparkles,
-  ChefHat,
   ChevronRight,
-  Info,
   Lock,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -56,9 +56,17 @@ export function CartSheet({
   const [orderType, setOrderType] = useState<"mesa" | "domicilio">(
     initialMesa ? "mesa" : "mesa"
   );
-  const [tableNumber, setTableNumber] = useState(
-    customerSession?.tableNumber || initialMesa || activeTableNumber || ""
-  );
+  const [tableNumberOverride, setTableNumberOverride] = useState<string | null>(null);
+  const effectiveSourceTable =
+    customerSession?.tableNumber || initialMesa || activeTableNumber || "";
+  const parsedSourceNum = effectiveSourceTable
+    ? parseInt(effectiveSourceTable.replace(/\D/g, "") || "0", 10)
+    : 0;
+  const cleanSourceTable =
+    parsedSourceNum > 0 ? String(parsedSourceNum) : effectiveSourceTable;
+  const tableNumber = tableNumberOverride ?? cleanSourceTable;
+  const setTableNumber = (value: string) => setTableNumberOverride(value);
+
   const [customerName, setCustomerName] = useState("");
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [notes, setNotes] = useState("");
@@ -68,35 +76,21 @@ export function CartSheet({
   const [isCallingWaiter, setIsCallingWaiter] = useState(false);
   const [showConfirmedComandaView, setShowConfirmedComandaView] = useState(false);
 
-  // Bloqueo de scroll cuando el modal está abierto
-  useEffect(() => {
-    if (isCartOpen && !isClosing) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
-    }
-    return () => {
-      document.body.style.overflow = "";
-    };
-  }, [isCartOpen, isClosing]);
+  useBodyScrollLock(isCartOpen && !isClosing);
 
-  // Sincronizar mesa desde parámetro URL, contexto o storage
+  // Sincronizar mesa activa en contexto sin disparar setState local
   useEffect(() => {
-    const effectiveTable = customerSession?.tableNumber || initialMesa || activeTableNumber;
-    if (effectiveTable) {
-      const parsed = parseInt(effectiveTable.replace(/\D/g, "") || "0", 10);
-      const cleanTable = parsed > 0 ? String(parsed) : effectiveTable;
-      setTableNumber(cleanTable);
-      setOrderType("mesa");
-      if (setActiveTableNumber) setActiveTableNumber(cleanTable);
+    if (cleanSourceTable && activeTableNumber !== cleanSourceTable && setActiveTableNumber) {
+      setActiveTableNumber(cleanSourceTable);
     }
-  }, [initialMesa, activeTableNumber, customerSession, setActiveTableNumber]);
+  }, [cleanSourceTable, activeTableNumber, setActiveTableNumber]);
 
   // Manejar el botón atrás del celular para cerrar el carrito suavemente
   useEffect(() => {
     if (!isCartOpen) return;
 
     const onPopState = () => {
+      if (window.history.state?.pioView === "cart") return;
       setIsClosing(true);
       setTimeout(() => {
         setIsCartOpen(false);
@@ -113,6 +107,10 @@ export function CartSheet({
   if (!isCartOpen) return null;
 
   const handleSmoothClose = () => {
+    if (typeof window !== "undefined" && window.history.state?.pioView === "cart") {
+      window.history.back();
+      return;
+    }
     setIsClosing(true);
     setTimeout(() => {
       setIsCartOpen(false);
@@ -219,8 +217,8 @@ export function CartSheet({
       setActiveTableNumber(table);
       await refreshTableSession();
       toast.success("¡Pedido enviado a tu mesa con éxito! En espera de aprobación.");
-    } catch (err: any) {
-      toast.error(err.message || "No se pudo enviar el pedido");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "No se pudo enviar el pedido");
     } finally {
       setIsSubmittingTableOrder(false);
     }
@@ -243,8 +241,8 @@ export function CartSheet({
 
       toast.success("¡Solicitud enviada a Caja! Ya saben que vas a pagar.");
       await refreshTableSession();
-    } catch (err: any) {
-      toast.error(err.message || "No se pudo solicitar la cuenta");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "No se pudo solicitar la cuenta");
     } finally {
       setIsRequestingBill(false);
     }
@@ -269,8 +267,8 @@ export function CartSheet({
 
       toast.success(`¡Mesero notificado para la Mesa #${table}! En breve se acercarán.`);
       await refreshTableSession();
-    } catch (err: any) {
-      toast.error(err.message || "No se pudo notificar al mesero");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "No se pudo notificar al mesero");
     } finally {
       setIsCallingWaiter(false);
     }
@@ -290,13 +288,13 @@ export function CartSheet({
     <div
       role="dialog"
       aria-modal="true"
-      className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 backdrop-blur-md transition-all duration-300 ease-out ${
+      className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 backdrop-blur-md overscroll-contain transition-all duration-300 ease-out ${
         isClosing ? "opacity-0 pointer-events-none" : "opacity-100 animate-in fade-in"
       }`}
       onClick={handleSmoothClose}
     >
       <div
-        className={`relative w-full max-w-lg max-h-[92vh] overflow-y-auto no-scrollbar bg-[#181b20] border-t sm:border border-gray-800 rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col transform transition-all duration-300 ease-out ${
+        className={`relative w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain no-scrollbar bg-[#181b20] border-t sm:border border-gray-800 rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col transform transition-all duration-300 ease-out ${
           isClosing
             ? "translate-y-full sm:translate-y-6 sm:scale-95 opacity-0"
             : "translate-y-0 sm:scale-100 opacity-100 animate-[fadeInUpSoft_0.32s_cubic-bezier(0.16,1,0.3,1)_both]"
@@ -719,7 +717,7 @@ export function CartSheet({
                           </div>
                           {item.notes && (
                             <span className="text-[10px] text-amber-300/90 block italic mt-0.5">
-                              "{item.notes}"
+                              &quot;{item.notes}&quot;
                             </span>
                           )}
                           <span className="text-[9px] text-gray-500 block mt-0.5">
@@ -777,9 +775,11 @@ export function CartSheet({
                   key={item.id}
                   className="flex items-center justify-between p-3 bg-[#14161a] border border-gray-800 rounded-2xl gap-3"
                 >
-                  <img
+                  <SmartImage
                     src={item.imageUrl}
                     alt={item.name}
+                    width={48}
+                    height={48}
                     className="w-12 h-12 rounded-xl object-cover flex-shrink-0 border border-gray-800"
                   />
 
@@ -796,13 +796,14 @@ export function CartSheet({
                   </div>
 
                   {/* Controles de Cantidad */}
-                  <div className="flex items-center gap-1.5 bg-[#181b20] border border-gray-800 rounded-xl p-1">
+                  <div className="flex items-center gap-1 bg-[#181b20] border border-gray-800 rounded-xl p-1">
                     <button
                       type="button"
                       onClick={() => updateQuantity(item.id, -1)}
-                      className="w-6 h-6 flex items-center justify-center rounded-lg text-gray-300 hover:text-white hover:bg-gray-800"
+                      aria-label={`Disminuir cantidad de ${item.name}`}
+                      className="relative w-9 h-9 flex items-center justify-center rounded-lg text-gray-300 hover:text-white hover:bg-gray-800 before:absolute before:-inset-1 before:content-['']"
                     >
-                      <Minus className="w-3 h-3" />
+                      <Minus className="w-3.5 h-3.5" />
                     </button>
                     <span className="text-xs font-bold text-white w-5 text-center">
                       {item.quantity}
@@ -810,18 +811,20 @@ export function CartSheet({
                     <button
                       type="button"
                       onClick={() => updateQuantity(item.id, 1)}
-                      className="w-6 h-6 flex items-center justify-center rounded-lg text-gray-300 hover:text-white hover:bg-gray-800"
+                      aria-label={`Aumentar cantidad de ${item.name}`}
+                      className="relative w-9 h-9 flex items-center justify-center rounded-lg text-gray-300 hover:text-white hover:bg-gray-800 before:absolute before:-inset-1 before:content-['']"
                     >
-                      <Plus className="w-3 h-3" />
+                      <Plus className="w-3.5 h-3.5" />
                     </button>
                   </div>
 
                   <button
                     type="button"
                     onClick={() => removeItem(item.id)}
-                    className="w-7 h-7 flex items-center justify-center text-gray-500 hover:text-red-400"
+                    aria-label={`Eliminar ${item.name}`}
+                    className="relative w-9 h-9 flex items-center justify-center rounded-lg text-gray-500 hover:text-red-400 before:absolute before:-inset-1 before:content-['']"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
               ))

@@ -73,3 +73,66 @@ export const loginSchema = z.object({
   path: ["username"],
 });
 
+export const adminSettingsUpdateSchema = z.object({
+  restaurantName: z.string().trim().min(1).max(120).optional(),
+  whatsappNumber: z.string().trim().max(40).optional(),
+  phone: z.string().trim().max(40).optional(),
+  address: z.string().trim().max(200).optional(),
+  openingHours: z.string().trim().max(150).optional(),
+  wifiSsid: z.string().trim().max(80).optional(),
+  wifiPassword: z.string().max(80).optional(),
+  logoUrl: z.string().trim().max(500).optional(),
+  facebookUrl: z.string().trim().max(300).optional(),
+  instagramUrl: z.string().trim().max(300).optional(),
+  websiteUrl: z.string().trim().max(300).optional(),
+  totalTables: z.coerce.number().int().min(1).max(200).optional(),
+  headerImages: z.union([z.array(z.string().max(500)).max(20), z.string().max(5000)]).optional(),
+  headerTagline: z.string().trim().max(160).optional(),
+  headerDescription: z.string().trim().max(300).optional(),
+  adminUsername: z.string().trim().max(80).optional(),
+  username: z.string().trim().max(80).optional(),
+  adminPin: z.string().trim().optional(),
+  currentPassword: z.string().max(128).optional(),
+  newPassword: z.string().max(128).optional(),
+  confirmPassword: z.string().max(128).optional(),
+});
+
+export const staffPostSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("CREATE_USER"),
+    username: z.string().trim().min(3, "El usuario debe tener al menos 3 caracteres.").max(80),
+    name: z.string().trim().max(100).optional(),
+    password: z.string().min(8, "La contraseña debe tener al menos 8 caracteres.").max(128),
+    role: z.enum(["ADMIN", "SUPER_ADMIN"]).default("ADMIN"),
+  }),
+  z.object({
+    action: z.literal("CREATE_WAITER"),
+    name: z.string().trim().min(2, "El nombre del mesero debe tener al menos 2 caracteres.").max(80),
+    pin: z.string().trim().regex(/^\d{4}$/, "El PIN debe ser numérico de 4 dígitos."),
+  }),
+]);
+
+export const staffPatchSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("UPDATE_USER_PASSWORD"),
+    userId: z.string().trim().min(1, "ID de usuario obligatorio."),
+    newPassword: z.string().min(8, "La nueva contraseña debe tener al menos 8 caracteres.").max(128),
+  }),
+  z.object({
+    action: z.literal("UPDATE_WAITER"),
+    waiterId: z.string().trim().min(1, "ID de mesero obligatorio."),
+    name: z.string().trim().min(2, "El nombre debe tener al menos 2 caracteres.").max(80).optional(),
+    pin: z.union([z.literal(""), z.string().trim().regex(/^\d{4}$/, "El PIN debe ser numérico de 4 dígitos.")]).optional(),
+    isActive: z.boolean().optional(),
+  }),
+  z.object({
+    action: z.literal("UPDATE_ADMIN_PIN"),
+    newPin: z.string().trim().regex(/^\d{4}$/, "El PIN de auditoría debe ser numérico de 4 dígitos exactos."),
+  }),
+]);
+
+export const callWaiterSchema = z.object({
+  tableNumber: z.union([z.string().trim().min(1).max(20), z.number().int().positive()]),
+  reason: z.string().trim().max(180).optional(),
+});
+

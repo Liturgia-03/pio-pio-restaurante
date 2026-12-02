@@ -2,6 +2,7 @@
 
 import { Flame, Star, Sparkles, Tag, Users } from "lucide-react";
 import { formatPrice } from "@/lib/formatters";
+import { SmartImage } from "@/components/common/SmartImage";
 import { DishItem } from "@/types";
 
 interface DishCardProps {
@@ -109,11 +110,12 @@ export function DishCard({ dish, onSelect }: DishCardProps) {
 
       {/* Imagen */}
       <div className="relative w-24 h-24 sm:w-28 sm:h-28 flex-shrink-0 overflow-hidden rounded-xl bg-gray-900 border border-gray-800">
-        <img
+        <SmartImage
           src={dish.imageUrl}
           alt={dish.name}
-          loading="lazy"
-          className={`w-full h-full object-cover transition-transform duration-300 group-hover:scale-105 ${
+          fill
+          sizes="(max-width: 640px) 96px, 112px"
+          className={`object-cover transition-transform duration-300 group-hover:scale-105 ${
             !isAvailable ? "grayscale contrast-75" : ""
           }`}
         />

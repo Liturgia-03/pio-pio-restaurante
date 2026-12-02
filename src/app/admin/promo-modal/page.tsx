@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Sparkles,
@@ -18,12 +18,22 @@ import {
   Clock,
   RotateCcw,
   Search,
-  ImageIcon,
 } from "lucide-react";
+import { SmartImage } from "@/components/common/SmartImage";
 import { formatPrice } from "@/lib/formatters";
 import { getRestaurantOpenStatus } from "@/lib/openingHours";
-import { DishItem } from "@/types";
+import { DishItem, PromoModalData } from "@/types";
 import { toast } from "sonner";
+
+interface AdminSettingsPayload {
+  id?: string;
+  restaurantName?: string | null;
+  headerImages?: string[];
+  headerTagline?: string | null;
+  headerDescription?: string | null;
+  logoUrl?: string | null;
+  openingHours?: string | null;
+}
 
 const DEFAULT_HEADER_IMAGES = [
   "https://images.unsplash.com/photo-1598103442097-8b74394b95c6?q=80&w=1200&auto=format&fit=crop",
@@ -33,6 +43,63 @@ const DEFAULT_HEADER_IMAGES = [
 ];
 
 export default function AdminPromoModalPage() {
+  const { data: promo, isLoading: isLoadingPromo } = useQuery<PromoModalData | null>({
+    queryKey: ["admin-promo"],
+    queryFn: async () => {
+      const res = await fetch("/api/admin/promo-modal");
+      const json = await res.json();
+      return (json.data || null) as PromoModalData | null;
+    },
+  });
+
+  const { data: dishes = [] } = useQuery<DishItem[]>({
+    queryKey: ["admin-dishes"],
+    queryFn: async () => {
+      const res = await fetch("/api/admin/dishes");
+      const json = await res.json();
+      return (json.data || []) as DishItem[];
+    },
+  });
+
+  const { data: settingsData, isLoading: isLoadingSettings } = useQuery<AdminSettingsPayload | null>({
+    queryKey: ["admin-settings"],
+    queryFn: async () => {
+      const res = await fetch("/api/admin/settings");
+      const json = await res.json();
+      return (json.data || null) as AdminSettingsPayload | null;
+    },
+  });
+
+  if (isLoadingPromo || isLoadingSettings) {
+    return (
+      <div className="py-20 flex flex-col items-center justify-center text-gray-400 space-y-2">
+        <Loader2 className="w-8 h-8 animate-spin text-amber-500" />
+        <span className="text-xs">Cargando ajustes del menú...</span>
+      </div>
+    );
+  }
+
+  const editorKey = `${promo?.id ?? "promo"}-${settingsData?.id ?? "settings"}`;
+
+  return (
+    <PromoModalEditor
+      key={editorKey}
+      promo={promo ?? null}
+      settingsData={settingsData ?? null}
+      dishes={dishes}
+    />
+  );
+}
+
+function PromoModalEditor({
+  promo,
+  settingsData,
+  dishes,
+}: {
+  promo: PromoModalData | null;
+  settingsData: AdminSettingsPayload | null;
+  dishes: DishItem[];
+}) {
   const queryClient = useQueryClient();
 
   // Pestaña activa del formulario de edición: "welcome" | "promo" | "header"
@@ -42,120 +109,79 @@ export default function AdminPromoModalPage() {
   const [previewStep, setPreviewStep] = useState<1 | 2 | 3>(1);
 
   // --- Estado de la Tarjeta de Bienvenida (Paso 1) ---
-  const [welcomeBadge, setWelcomeBadge] = useState("El Sabor Que Nos Une");
-  const [welcomeTitle, setWelcomeTitle] = useState("¡Bienvenidos a Pío Pío!");
-  const [welcomeSubtitle, setWelcomeSubtitle] = useState("Asadero & Restaurante Tradicional");
+  const [welcomeBadge, setWelcomeBadge] = useState(
+    promo?.welcomeBadge || "El Sabor Que Nos Une"
+  );
+  const [welcomeTitle, setWelcomeTitle] = useState(
+    promo?.welcomeTitle || "¡Bienvenidos a Pío Pío!"
+  );
+  const [welcomeSubtitle, setWelcomeSubtitle] = useState(
+    promo?.welcomeSubtitle || "Asadero & Restaurante Tradicional"
+  );
   const [welcomeDescription, setWelcomeDescription] = useState(
+    promo?.welcomeDescription ||
     "Disfruta de nuestros auténticos pollos asados al carbón y apanados crocantes, jugosos cortes a la brasa y las recetas típicas más queridas de nuestra tierra."
   );
-  const [welcomeButtonText, setWelcomeButtonText] = useState("Ver Oferta Especial de Hoy");
-  const [welcomeTag1, setWelcomeTag1] = useState("Pollos");
-  const [welcomeTag1Sub, setWelcomeTag1Sub] = useState("Asado & Broaster");
-  const [welcomeTag2, setWelcomeTag2] = useState("Parrilla");
-  const [welcomeTag2Sub, setWelcomeTag2Sub] = useState("A la Brasa");
-  const [welcomeTag3, setWelcomeTag3] = useState("Típicos");
-  const [welcomeTag3Sub, setWelcomeTag3Sub] = useState("Bandejas & Sopas");
+  const [welcomeButtonText, setWelcomeButtonText] = useState(
+    promo?.welcomeButtonText || "Ver Oferta Especial de Hoy"
+  );
+  const [welcomeTag1, setWelcomeTag1] = useState(promo?.welcomeTag1 || "Pollos");
+  const [welcomeTag1Sub, setWelcomeTag1Sub] = useState(
+    promo?.welcomeTag1Sub || "Asado & Broaster"
+  );
+  const [welcomeTag2, setWelcomeTag2] = useState(promo?.welcomeTag2 || "Parrilla");
+  const [welcomeTag2Sub, setWelcomeTag2Sub] = useState(
+    promo?.welcomeTag2Sub || "A la Brasa"
+  );
+  const [welcomeTag3, setWelcomeTag3] = useState(promo?.welcomeTag3 || "Típicos");
+  const [welcomeTag3Sub, setWelcomeTag3Sub] = useState(
+    promo?.welcomeTag3Sub || "Bandejas & Sopas"
+  );
 
   // --- Estado del Plato Promocional (Paso 2) ---
-  const [title, setTitle] = useState("");
-  const [subtitle, setSubtitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [imageUrl, setImageUrl] = useState("");
-  const [badgeText, setBadgeText] = useState("");
-  const [regularPrice, setRegularPrice] = useState("");
-  const [promoPrice, setPromoPrice] = useState("");
-  const [ctaText, setCtaText] = useState("Ver en el Menú");
-  const [targetDishId, setTargetDishId] = useState("");
-  const [isActive, setIsActive] = useState(true);
+  const [title, setTitle] = useState(promo?.title || "");
+  const [subtitle, setSubtitle] = useState(promo?.subtitle || "");
+  const [description, setDescription] = useState(promo?.description || "");
+  const [imageUrl, setImageUrl] = useState(
+    promo?.imageUrl ||
+    "https://images.unsplash.com/photo-1544025162-d76694265947?q=80&w=800&auto=format&fit=crop"
+  );
+  const [badgeText, setBadgeText] = useState(promo?.badgeText || "");
+  const [regularPrice, setRegularPrice] = useState(
+    promo?.regularPrice ? promo.regularPrice.toString() : ""
+  );
+  const [promoPrice, setPromoPrice] = useState(
+    promo?.promoPrice ? promo.promoPrice.toString() : ""
+  );
+  const [ctaText, setCtaText] = useState(promo?.ctaText || "Ver en el Menú");
+  const [targetDishId, setTargetDishId] = useState(promo?.targetDishId || "");
+  const [isActive, setIsActive] = useState(
+    promo?.isActive !== undefined ? promo.isActive : true
+  );
 
   // --- Estado de la Portada del Menú (Paso 3) ---
-  const [headerImages, setHeaderImages] = useState<string[]>([]);
+  const [headerImages, setHeaderImages] = useState<string[]>(
+    settingsData?.headerImages && Array.isArray(settingsData.headerImages)
+      ? settingsData.headerImages
+      : []
+  );
   const [newImageUrl, setNewImageUrl] = useState("");
   const [isUploadingHeader, setIsUploadingHeader] = useState(false);
-  const [restaurantName, setRestaurantName] = useState("Pío Pío");
-  const [headerTagline, setHeaderTagline] = useState("Asadero & Restaurante Tradicional");
-  const [headerDescription, setHeaderDescription] = useState("El auténtico sabor a la brasa, broaster y platos típicos");
-  const [logoUrl, setLogoUrl] = useState("/logo-pio-pio.png");
+  const [restaurantName, setRestaurantName] = useState(
+    settingsData?.restaurantName || "Pío Pío"
+  );
+  const [headerTagline, setHeaderTagline] = useState(
+    settingsData?.headerTagline || "Asadero & Restaurante Tradicional"
+  );
+  const [headerDescription, setHeaderDescription] = useState(
+    settingsData?.headerDescription ||
+    "El auténtico sabor a la brasa, broaster y platos típicos"
+  );
+  const [logoUrl, setLogoUrl] = useState(settingsData?.logoUrl || "/logo-pio-pio.png");
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
-  const [openingHours, setOpeningHours] = useState("Lunes a Domingo: 10:00 AM a 9:00 PM");
-
-  // Carga de configuración del modal promocional
-  const { data: promo, isLoading: isLoadingPromo } = useQuery({
-    queryKey: ["admin-promo"],
-    queryFn: async () => {
-      const res = await fetch("/api/admin/promo-modal");
-      const json = await res.json();
-      return json.data;
-    },
-  });
-
-  // Carga de platos para enlazar en la promoción
-  const { data: dishes = [] } = useQuery<DishItem[]>({
-    queryKey: ["admin-dishes"],
-    queryFn: async () => {
-      const res = await fetch("/api/admin/dishes");
-      const json = await res.json();
-      return json.data || [];
-    },
-  });
-
-  // Carga de ajustes generales del asadero y portada
-  const { data: settingsData, isLoading: isLoadingSettings } = useQuery({
-    queryKey: ["admin-settings"],
-    queryFn: async () => {
-      const res = await fetch("/api/admin/settings");
-      const json = await res.json();
-      return json.data;
-    },
-  });
-
-  // Sincronizar datos del modal promocional
-  useEffect(() => {
-    if (promo) {
-      setWelcomeBadge(promo.welcomeBadge || "El Sabor Que Nos Une");
-      setWelcomeTitle(promo.welcomeTitle || "¡Bienvenidos a Pío Pío!");
-      setWelcomeSubtitle(promo.welcomeSubtitle || "Asadero & Restaurante Tradicional");
-      setWelcomeDescription(
-        promo.welcomeDescription ||
-          "Disfruta de nuestros auténticos pollos asados al carbón y apanados crocantes, jugosos cortes a la brasa y las recetas típicas más queridas de nuestra tierra."
-      );
-      setWelcomeButtonText(promo.welcomeButtonText || "Ver Oferta Especial de Hoy");
-      setWelcomeTag1(promo.welcomeTag1 || "Pollos");
-      setWelcomeTag1Sub(promo.welcomeTag1Sub || "Asado & Broaster");
-      setWelcomeTag2(promo.welcomeTag2 || "Parrilla");
-      setWelcomeTag2Sub(promo.welcomeTag2Sub || "A la Brasa");
-      setWelcomeTag3(promo.welcomeTag3 || "Típicos");
-      setWelcomeTag3Sub(promo.welcomeTag3Sub || "Bandejas & Sopas");
-
-      setTitle(promo.title || "");
-      setSubtitle(promo.subtitle || "");
-      setDescription(promo.description || "");
-      setImageUrl(
-        promo.imageUrl ||
-          "https://images.unsplash.com/photo-1544025162-d76694265947?q=80&w=800&auto=format&fit=crop"
-      );
-      setBadgeText(promo.badgeText || "");
-      setRegularPrice(promo.regularPrice ? promo.regularPrice.toString() : "");
-      setPromoPrice(promo.promoPrice ? promo.promoPrice.toString() : "");
-      setCtaText(promo.ctaText || "Ver en el Menú");
-      setTargetDishId(promo.targetDishId || "");
-      setIsActive(promo.isActive !== undefined ? promo.isActive : true);
-    }
-  }, [promo]);
-
-  // Sincronizar datos de portada y ajustes del asadero
-  useEffect(() => {
-    if (settingsData) {
-      if (settingsData.restaurantName) setRestaurantName(settingsData.restaurantName);
-      if (settingsData.headerImages && Array.isArray(settingsData.headerImages)) {
-        setHeaderImages(settingsData.headerImages);
-      }
-      if (settingsData.headerTagline) setHeaderTagline(settingsData.headerTagline);
-      if (settingsData.headerDescription) setHeaderDescription(settingsData.headerDescription);
-      if (settingsData.logoUrl) setLogoUrl(settingsData.logoUrl);
-      if (settingsData.openingHours) setOpeningHours(settingsData.openingHours);
-    }
-  }, [settingsData]);
+  const [openingHours, setOpeningHours] = useState(
+    settingsData?.openingHours || "Lunes a Domingo: 10:00 AM a 9:00 PM"
+  );
 
   // Handlers para Fotos de Portada
   const handleAddImageUrl = () => {
@@ -223,7 +249,13 @@ export default function AdminPromoModalPage() {
 
   // Mutación unificada para guardar Modal Promocional y Portada/Ajustes
   const updateMutation = useMutation({
-    mutationFn: async ({ promoPayload, settingsPayload }: { promoPayload: any; settingsPayload: any }) => {
+    mutationFn: async ({
+      promoPayload,
+      settingsPayload,
+    }: {
+      promoPayload: Record<string, unknown>;
+      settingsPayload: Record<string, unknown>;
+    }) => {
       const [promoRes, settingsRes] = await Promise.all([
         fetch("/api/admin/promo-modal", {
           method: "PUT",
@@ -252,8 +284,8 @@ export default function AdminPromoModalPage() {
       queryClient.invalidateQueries({ queryKey: ["public-settings"] });
       toast.success("Ajustes del menú, bienvenida y portada guardados con éxito");
     },
-    onError: (err: any) => {
-      toast.error(err.message || "Error al actualizar la configuración");
+    onError: (err: unknown) => {
+      toast.error(err instanceof Error ? err.message : "Error al actualizar la configuración");
     },
   });
 
@@ -301,17 +333,6 @@ export default function AdminPromoModalPage() {
     updateMutation.mutate({ promoPayload, settingsPayload });
   };
 
-  const isLoading = isLoadingPromo || isLoadingSettings;
-
-  if (isLoading) {
-    return (
-      <div className="py-20 flex flex-col items-center justify-center text-gray-400 space-y-2">
-        <Loader2 className="w-8 h-8 animate-spin text-amber-500" />
-        <span className="text-xs">Cargando ajustes del menú...</span>
-      </div>
-    );
-  }
-
   const effectiveHeaderImages = headerImages.length > 0 ? headerImages : DEFAULT_HEADER_IMAGES;
 
   return (
@@ -335,11 +356,10 @@ export default function AdminPromoModalPage() {
             setActiveTab("welcome");
             setPreviewStep(1);
           }}
-          className={`flex-1 min-w-[130px] flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition-all duration-300 ease-out active:scale-95 ${
-            activeTab === "welcome"
-              ? "bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md shadow-amber-500/20"
-              : "text-gray-400 hover:text-white"
-          }`}
+          className={`flex-1 min-w-[130px] flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition-all duration-300 ease-out active:scale-95 ${activeTab === "welcome"
+            ? "bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md shadow-amber-500/20"
+            : "text-gray-400 hover:text-white"
+            }`}
         >
           <Layers className="w-4 h-4" />
           <span>1. Tarjeta Bienvenida</span>
@@ -351,11 +371,10 @@ export default function AdminPromoModalPage() {
             setActiveTab("promo");
             setPreviewStep(2);
           }}
-          className={`flex-1 min-w-[130px] flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition-all duration-300 ease-out active:scale-95 ${
-            activeTab === "promo"
-              ? "bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md shadow-amber-500/20"
-              : "text-gray-400 hover:text-white"
-          }`}
+          className={`flex-1 min-w-[130px] flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition-all duration-300 ease-out active:scale-95 ${activeTab === "promo"
+            ? "bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md shadow-amber-500/20"
+            : "text-gray-400 hover:text-white"
+            }`}
         >
           <Flame className="w-4 h-4" />
           <span>2. Plato Promocional</span>
@@ -367,11 +386,10 @@ export default function AdminPromoModalPage() {
             setActiveTab("header");
             setPreviewStep(3);
           }}
-          className={`flex-1 min-w-[130px] flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition-all duration-300 ease-out active:scale-95 ${
-            activeTab === "header"
-              ? "bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md shadow-amber-500/20"
-              : "text-gray-400 hover:text-white"
-          }`}
+          className={`flex-1 min-w-[130px] flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition-all duration-300 ease-out active:scale-95 ${activeTab === "header"
+            ? "bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md shadow-amber-500/20"
+            : "text-gray-400 hover:text-white"
+            }`}
         >
           <LayoutTemplate className="w-4 h-4" />
           <span>3. Portada Menú</span>
@@ -402,14 +420,12 @@ export default function AdminPromoModalPage() {
                 role="switch"
                 aria-checked={isActive}
                 onClick={() => setIsActive(!isActive)}
-                className={`relative inline-flex h-7 w-12 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-300 ease-out ${
-                  isActive ? "bg-emerald-600" : "bg-gray-700"
-                }`}
+                className={`relative inline-flex h-7 w-12 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-300 ease-out ${isActive ? "bg-emerald-600" : "bg-gray-700"
+                  }`}
               >
                 <span
-                  className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-md transition-transform duration-300 ease-out ${
-                    isActive ? "translate-x-5" : "translate-x-0"
-                  }`}
+                  className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-md transition-transform duration-300 ease-out ${isActive ? "translate-x-5" : "translate-x-0"
+                    }`}
                 />
               </button>
             </div>
@@ -793,10 +809,12 @@ export default function AdminPromoModalPage() {
                       key={`${imgUrl}-${idx}`}
                       className="relative group rounded-xl overflow-hidden aspect-video border border-gray-800 bg-gray-950 shadow-sm"
                     >
-                      <img
+                      <SmartImage
                         src={imgUrl}
                         alt={`Foto carrusel ${idx + 1}`}
-                        className="w-full h-full object-cover"
+                        fill
+                        sizes="160px"
+                        className="object-cover"
                       />
                       <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1.5 p-1">
                         <span className="text-[9px] font-bold text-white bg-black/70 px-1.5 py-0.5 rounded">
@@ -862,9 +880,11 @@ export default function AdminPromoModalPage() {
                 <div className="flex items-center gap-4 pt-1">
                   {/* Vista Previa del Logo */}
                   <div className="w-16 h-16 rounded-2xl overflow-hidden border-2 border-amber-400 bg-amber-950 flex-shrink-0 shadow-lg shadow-black p-0.5">
-                    <img
+                    <SmartImage
                       src={logoUrl || "/logo-pio-pio.png"}
                       alt="Logo Pío Pío"
+                      width={64}
+                      height={64}
                       className="w-full h-full object-cover rounded-xl"
                     />
                   </div>
@@ -1002,33 +1022,30 @@ export default function AdminPromoModalPage() {
               <button
                 type="button"
                 onClick={() => setPreviewStep(1)}
-                className={`px-2 py-0.5 rounded-lg font-bold transition-all ${
-                  previewStep === 1
-                    ? "bg-amber-500 text-white"
-                    : "text-gray-400 hover:text-white"
-                }`}
+                className={`px-2 py-0.5 rounded-lg font-bold transition-all ${previewStep === 1
+                  ? "bg-amber-500 text-white"
+                  : "text-gray-400 hover:text-white"
+                  }`}
               >
                 1. Bienvenida
               </button>
               <button
                 type="button"
                 onClick={() => setPreviewStep(2)}
-                className={`px-2 py-0.5 rounded-lg font-bold transition-all ${
-                  previewStep === 2
-                    ? "bg-orange-500 text-white"
-                    : "text-gray-400 hover:text-white"
-                }`}
+                className={`px-2 py-0.5 rounded-lg font-bold transition-all ${previewStep === 2
+                  ? "bg-orange-500 text-white"
+                  : "text-gray-400 hover:text-white"
+                  }`}
               >
                 2. Promo
               </button>
               <button
                 type="button"
                 onClick={() => setPreviewStep(3)}
-                className={`px-2 py-0.5 rounded-lg font-bold transition-all ${
-                  previewStep === 3
-                    ? "bg-amber-600 text-white"
-                    : "text-gray-400 hover:text-white"
-                }`}
+                className={`px-2 py-0.5 rounded-lg font-bold transition-all ${previewStep === 3
+                  ? "bg-amber-600 text-white"
+                  : "text-gray-400 hover:text-white"
+                  }`}
               >
                 3. Portada
               </button>
@@ -1049,9 +1066,11 @@ export default function AdminPromoModalPage() {
                 <div className="p-3 my-auto">
                   <div className="relative w-full overflow-hidden bg-[#181b20] border border-amber-500/30 rounded-2xl shadow-xl z-10 p-4 text-center space-y-2.5 animate-in fade-in duration-200">
                     <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-amber-400 bg-amber-950 mx-auto shadow-md">
-                      <img
+                      <SmartImage
                         src={logoUrl || "/logo-pio-pio.png"}
                         alt="Logo"
+                        width={64}
+                        height={64}
                         className="w-full h-full object-cover"
                       />
                     </div>
@@ -1120,10 +1139,12 @@ export default function AdminPromoModalPage() {
                   <div className="relative w-full overflow-hidden bg-[#181b20] border border-orange-500/30 rounded-2xl shadow-xl z-10 animate-in fade-in duration-200">
                     <div className="relative w-full h-32 bg-gray-900">
                       {imageUrl ? (
-                        <img
+                        <SmartImage
                           src={imageUrl}
                           alt="Preview"
-                          className="w-full h-full object-cover"
+                          fill
+                          sizes="280px"
+                          className="object-cover"
                         />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center text-gray-600 text-xs">
@@ -1189,10 +1210,12 @@ export default function AdminPromoModalPage() {
                 <div className="w-full h-full flex flex-col animate-in fade-in duration-200">
                   {/* Foto de Portada con Degradados */}
                   <div className="relative w-full h-32 bg-gray-950 overflow-hidden flex-shrink-0">
-                    <img
+                    <SmartImage
                       src={effectiveHeaderImages[0] || DEFAULT_HEADER_IMAGES[0]}
                       alt="Portada"
-                      className="w-full h-full object-cover"
+                      fill
+                      sizes="280px"
+                      className="object-cover"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-[#0f1115] via-[#0f1115]/40 to-black/50" />
 
@@ -1212,9 +1235,8 @@ export default function AdminPromoModalPage() {
                         {effectiveHeaderImages.slice(0, 4).map((_, i) => (
                           <div
                             key={i}
-                            className={`rounded-full ${
-                              i === 0 ? "w-3 h-1 bg-amber-400" : "w-1 h-1 bg-gray-400"
-                            }`}
+                            className={`rounded-full ${i === 0 ? "w-3 h-1 bg-amber-400" : "w-1 h-1 bg-gray-400"
+                              }`}
                           />
                         ))}
                       </div>
@@ -1226,9 +1248,11 @@ export default function AdminPromoModalPage() {
                     <div className="flex items-end gap-2.5">
                       {/* Logo Redondeado con Borde Dorado */}
                       <div className="w-14 h-14 rounded-2xl overflow-hidden border-2 border-amber-400 bg-amber-950 flex-shrink-0 shadow-lg shadow-black p-0.5">
-                        <img
+                        <SmartImage
                           src={logoUrl || "/logo-pio-pio.png"}
                           alt="Logo"
+                          width={56}
+                          height={56}
                           className="w-full h-full object-cover rounded-xl"
                         />
                       </div>
@@ -1268,9 +1292,11 @@ export default function AdminPromoModalPage() {
                     <div className="pt-1 space-y-1.5 flex-1">
                       <div className="p-2 bg-[#181b20]/90 border border-gray-800/80 rounded-xl flex items-center gap-2">
                         <div className="w-10 h-10 rounded-lg bg-gray-800 flex-shrink-0 overflow-hidden">
-                          <img
+                          <SmartImage
                             src="https://images.unsplash.com/photo-1598103442097-8b74394b95c6?q=80&w=200&auto=format&fit=crop"
                             alt="Plato"
+                            width={40}
+                            height={40}
                             className="w-full h-full object-cover"
                           />
                         </div>
@@ -1286,9 +1312,11 @@ export default function AdminPromoModalPage() {
 
                       <div className="p-2 bg-[#181b20]/90 border border-gray-800/80 rounded-xl flex items-center gap-2">
                         <div className="w-10 h-10 rounded-lg bg-gray-800 flex-shrink-0 overflow-hidden">
-                          <img
+                          <SmartImage
                             src="https://images.unsplash.com/photo-1555939594-58d7cb561ad1?q=80&w=200&auto=format&fit=crop"
                             alt="Plato"
+                            width={40}
+                            height={40}
                             className="w-full h-full object-cover"
                           />
                         </div>

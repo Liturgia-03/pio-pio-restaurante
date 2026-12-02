@@ -1,10 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useSyncExternalStore } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import {
-  UtensilsCrossed,
   Utensils,
   AlertTriangle,
   FolderTree,
@@ -14,25 +13,24 @@ import {
   ExternalLink,
   Flame,
   CheckCircle2,
-  XCircle,
   Copy,
-  Clock,
 } from "lucide-react";
+import { SmartImage } from "@/components/common/SmartImage";
 import { formatPrice } from "@/lib/formatters";
 import { DishItem, PromoModalData } from "@/types";
 import { toast } from "sonner";
 
+const emptySubscribe = () => () => {};
+
 export default function AdminDashboardPage() {
   const queryClient = useQueryClient();
-  const [baseUrl, setBaseUrl] = useState<string>("");
+  const baseUrl = useSyncExternalStore(
+    emptySubscribe,
+    () => window.location.origin,
+    () => ""
+  );
 
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      setBaseUrl(window.location.origin);
-    }
-  }, []);
-
-  const { data: dishes = [], isLoading: loadingDishes } = useQuery<DishItem[]>({
+  const { data: dishes = [] } = useQuery<DishItem[]>({
     queryKey: ["admin-dishes"],
     queryFn: async () => {
       const res = await fetch("/api/admin/dishes");
@@ -298,9 +296,11 @@ export default function AdminDashboardPage() {
               className="flex items-center justify-between p-3.5 bg-[#181b20] border border-gray-800 hover:border-gray-700/80 rounded-2xl gap-3 transition-all duration-300 ease-out hover:shadow-lg"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <img
+                <SmartImage
                   src={dish.imageUrl}
                   alt={dish.name}
+                  width={48}
+                  height={48}
                   className={`w-12 h-12 rounded-xl object-cover flex-shrink-0 transition-opacity duration-300 ${
                     !dish.isAvailable ? "grayscale opacity-60" : ""
                   }`}

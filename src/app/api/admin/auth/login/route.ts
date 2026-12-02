@@ -2,10 +2,35 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { comparePassword, signToken, COOKIE_NAME } from "@/lib/auth";
 import { loginSchema } from "@/lib/validations";
+import { checkRateLimit, getClientIp, resetRateLimit } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
+    const ip = getClientIp(request);
+    const ipRate = checkRateLimit(`admin_login_ip:${ip}`, 12, 15 * 60 * 1000);
+    if (!ipRate.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          data: null,
+          message: `Demasiados intentos fallidos. Intenta de nuevo en ${ipRate.retryAfterSeconds} segundos.`,
+          error: "Too many requests",
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(ipRate.retryAfterSeconds) },
+        }
+      );
+    }
+
+    const body = await request.json().catch(() => null);
+    if (!body) {
+      return NextResponse.json(
+        { success: false, data: null, message: "Cuerpo JSON inválido", error: "Bad request" },
+        { status: 400 }
+      );
+    }
+
     const parsed = loginSchema.safeParse(body);
 
     if (!parsed.success) {
@@ -23,14 +48,36 @@ export async function POST(request: Request) {
     const identifier = (parsed.data.username || parsed.data.email || "").trim();
     const { password } = parsed.data;
 
-    const user = await prisma.user.findFirst({
-      where: {
-        OR: [
-          { email: { equals: identifier, mode: "insensitive" } },
-          { name: { equals: identifier, mode: "insensitive" } },
-        ],
-      },
+    const userRateKey = `admin_login_id:${ip}:${identifier.toLowerCase()}`;
+    const userRate = checkRateLimit(userRateKey, 8, 15 * 60 * 1000);
+    if (!userRate.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          data: null,
+          message: `Cuenta temporalmente bloqueada por intentos fallidos. Espera ${userRate.retryAfterSeconds} segundos.`,
+          error: "Too many requests",
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(userRate.retryAfterSeconds) },
+        }
+      );
+    }
+
+    // Buscar primero por email único; si no existe, buscar por name con desambiguación segura
+    let user = await prisma.user.findFirst({
+      where: { email: { equals: identifier, mode: "insensitive" } },
     });
+
+    if (!user) {
+      const byName = await prisma.user.findMany({
+        where: { name: { equals: identifier, mode: "insensitive" } },
+      });
+      if (byName.length === 1) {
+        user = byName[0];
+      }
+    }
 
     if (!user) {
       return NextResponse.json(
@@ -57,6 +104,9 @@ export async function POST(request: Request) {
       );
     }
 
+    // Limpiar límite tras autenticación exitosa
+    resetRateLimit(userRateKey);
+
     const token = await signToken({
       userId: user.id,
       email: user.email,
@@ -74,7 +124,6 @@ export async function POST(request: Request) {
             name: user.name,
             role: user.role,
           },
-          token,
         },
         message: "Inicio de sesión exitoso",
         error: null,
@@ -82,7 +131,7 @@ export async function POST(request: Request) {
       { status: 200 }
     );
 
-    // Set cookie HttpOnly
+    // Cookie HttpOnly (el JWT nunca se expone en el body JSON)
     response.cookies.set({
       name: COOKIE_NAME,
       value: token,
@@ -94,17 +143,16 @@ export async function POST(request: Request) {
     });
 
     return response;
-  } catch (error: any) {
+  } catch (error) {
     console.error("Error en login:", error);
     return NextResponse.json(
       {
         success: false,
         data: null,
         message: "Error interno del servidor",
-        error: error.message,
+        error: "Internal error",
       },
       { status: 500 }
     );
   }
 }
-

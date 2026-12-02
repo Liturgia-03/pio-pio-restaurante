@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { dishSchema } from "@/lib/validations";
+import { getSessionUser } from "@/lib/auth";
 
 function generateSlug(name: string): string {
   return (
@@ -16,12 +17,38 @@ function generateSlug(name: string): string {
   );
 }
 
+function serializeDish<
+  T extends {
+    basePrice: { toString(): string } | number;
+    discountPrice: { toString(): string } | number | null;
+    portions: Array<{ price: { toString(): string } | number }>;
+  }
+>(d: T) {
+  return {
+    ...d,
+    basePrice: Number(d.basePrice),
+    discountPrice: d.discountPrice !== null ? Number(d.discountPrice) : null,
+    portions: d.portions.map((p) => ({
+      ...p,
+      price: Number(p.price),
+    })),
+  };
+}
+
 export async function GET(request: Request) {
   try {
+    const authUser = await getSessionUser();
+    if (!authUser || (authUser.role !== "ADMIN" && authUser.role !== "SUPER_ADMIN")) {
+      return NextResponse.json(
+        { success: false, data: null, message: "No autorizado", error: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
     const { searchParams } = new URL(request.url);
     const categoryId = searchParams.get("categoryId");
 
-    const where: any = {};
+    const where: { categoryId?: string } = {};
     if (categoryId) {
       where.categoryId = categoryId;
     }
@@ -39,18 +66,18 @@ export async function GET(request: Request) {
 
     return NextResponse.json({
       success: true,
-      data: dishes,
+      data: dishes.map(serializeDish),
       message: "Platos obtenidos exitosamente",
       error: null,
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Error al obtener platos admin:", error);
     return NextResponse.json(
       {
         success: false,
         data: null,
         message: "Error al obtener platos",
-        error: error.message,
+        error: "Fetch failed",
       },
       { status: 500 }
     );
@@ -59,7 +86,15 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
+    const authUser = await getSessionUser();
+    if (!authUser || (authUser.role !== "ADMIN" && authUser.role !== "SUPER_ADMIN")) {
+      return NextResponse.json(
+        { success: false, data: null, message: "No autorizado", error: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
+    const body = await request.json().catch(() => null);
     const parsed = dishSchema.safeParse(body);
 
     if (!parsed.success) {
@@ -97,27 +132,27 @@ export async function POST(request: Request) {
 
     revalidatePath("/");
     revalidatePath("/menu");
+    revalidateTag("public-menu", { expire: 0 });
 
     return NextResponse.json(
       {
         success: true,
-        data: newDish,
+        data: serializeDish(newDish),
         message: "Plato creado exitosamente",
         error: null,
       },
       { status: 201 }
     );
-  } catch (error: any) {
+  } catch (error) {
     console.error("Error al crear plato:", error);
     return NextResponse.json(
       {
         success: false,
         data: null,
         message: "Error al guardar el plato",
-        error: error.message,
+        error: "Create failed",
       },
       { status: 500 }
     );
   }
 }
-

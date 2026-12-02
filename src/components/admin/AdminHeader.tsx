@@ -2,6 +2,7 @@
 
 import { Menu, ExternalLink } from "lucide-react";
 import Link from "next/link";
+import { SmartImage } from "@/components/common/SmartImage";
 
 interface AdminHeaderProps {
   title: string;
@@ -10,7 +11,7 @@ interface AdminHeaderProps {
 
 export function AdminHeader({ title, onOpenDrawer }: AdminHeaderProps) {
   return (
-    <header className="sticky top-0 z-30 bg-[#14161a]/95 backdrop-blur-md border-b border-gray-800 px-4 py-3 flex items-center justify-between relative">
+    <header className="sticky top-0 z-30 bg-[#14161a]/95 backdrop-blur-md border-b border-gray-800 px-4 py-3 flex items-center justify-between">
       {/* Botón Hamburguesa y Logo Móvil */}
       <div className="flex items-center gap-3">
         <button
@@ -22,9 +23,11 @@ export function AdminHeader({ title, onOpenDrawer }: AdminHeaderProps) {
         </button>
 
         <div className="w-8 h-8 rounded-full overflow-hidden border-2 border-amber-400 bg-amber-950 md:hidden flex-shrink-0 shadow-sm">
-          <img
+          <SmartImage
             src="/logo-pio-pio.png"
             alt="Pío Pío"
+            width={32}
+            height={32}
             className="w-full h-full object-cover"
           />
         </div>

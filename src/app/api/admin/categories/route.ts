@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { categorySchema } from "@/lib/validations";
+import { requireAdminUser } from "@/lib/auth";
 
 function generateSlug(name: string): string {
   return (
@@ -18,6 +19,14 @@ function generateSlug(name: string): string {
 
 export async function GET() {
   try {
+    const adminUser = await requireAdminUser();
+    if (!adminUser) {
+      return NextResponse.json(
+        { success: false, data: null, message: "No autorizado", error: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
     const categories = await prisma.category.findMany({
       orderBy: { sortOrder: "asc" },
       include: {
@@ -33,14 +42,14 @@ export async function GET() {
       message: "Categorías obtenidas exitosamente",
       error: null,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error al obtener categorías:", error);
     return NextResponse.json(
       {
         success: false,
         data: null,
         message: "Error al obtener categorías",
-        error: error.message,
+        error: "Internal error",
       },
       { status: 500 }
     );
@@ -49,6 +58,14 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    const adminUser = await requireAdminUser();
+    if (!adminUser) {
+      return NextResponse.json(
+        { success: false, data: null, message: "No autorizado", error: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
     const body = await request.json();
     const parsed = categorySchema.safeParse(body);
 
@@ -75,6 +92,7 @@ export async function POST(request: Request) {
 
     revalidatePath("/");
     revalidatePath("/menu");
+    revalidateTag("public-menu", { expire: 0 });
 
     return NextResponse.json(
       {
@@ -85,14 +103,14 @@ export async function POST(request: Request) {
       },
       { status: 201 }
     );
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error al crear categoría:", error);
     return NextResponse.json(
       {
         success: false,
         data: null,
         message: "Error al crear categoría",
-        error: error.message,
+        error: "Internal error",
       },
       { status: 500 }
     );

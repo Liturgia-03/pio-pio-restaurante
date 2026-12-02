@@ -1,13 +1,40 @@
 import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { dishSchema } from "@/lib/validations";
+import { getSessionUser } from "@/lib/auth";
+
+function serializeDish<
+  T extends {
+    basePrice: { toString(): string } | number;
+    discountPrice: { toString(): string } | number | null;
+    portions: Array<{ price: { toString(): string } | number }>;
+  }
+>(d: T) {
+  return {
+    ...d,
+    basePrice: Number(d.basePrice),
+    discountPrice: d.discountPrice !== null ? Number(d.discountPrice) : null,
+    portions: d.portions.map((p) => ({
+      ...p,
+      price: Number(p.price),
+    })),
+  };
+}
 
 export async function GET(
-  request: Request,
+  _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const authUser = await getSessionUser();
+    if (!authUser || (authUser.role !== "ADMIN" && authUser.role !== "SUPER_ADMIN")) {
+      return NextResponse.json(
+        { success: false, data: null, message: "No autorizado", error: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
     const { id } = await params;
     const dish = await prisma.dish.findUnique({
       where: { id },
@@ -28,13 +55,14 @@ export async function GET(
 
     return NextResponse.json({
       success: true,
-      data: dish,
+      data: serializeDish(dish),
       message: "Plato encontrado",
       error: null,
     });
-  } catch (error: any) {
+  } catch (error) {
+    console.error("Error al obtener plato:", error);
     return NextResponse.json(
-      { success: false, data: null, message: "Error al obtener plato", error: error.message },
+      { success: false, data: null, message: "Error al obtener plato", error: "Fetch failed" },
       { status: 500 }
     );
   }
@@ -45,8 +73,16 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const authUser = await getSessionUser();
+    if (!authUser || (authUser.role !== "ADMIN" && authUser.role !== "SUPER_ADMIN")) {
+      return NextResponse.json(
+        { success: false, data: null, message: "No autorizado", error: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
     const { id } = await params;
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
     const parsed = dishSchema.safeParse(body);
 
     if (!parsed.success) {
@@ -63,7 +99,14 @@ export async function PUT(
 
     const { portions, ...dishData } = parsed.data;
 
-    // Transaction to update dish and recreate portions
+    const existing = await prisma.dish.findUnique({ where: { id }, select: { id: true } });
+    if (!existing) {
+      return NextResponse.json(
+        { success: false, data: null, message: "Plato no encontrado", error: "Not found" },
+        { status: 404 }
+      );
+    }
+
     const updatedDish = await prisma.$transaction(async (tx) => {
       await tx.dishPortion.deleteMany({
         where: { dishId: id },
@@ -90,21 +133,22 @@ export async function PUT(
 
     revalidatePath("/");
     revalidatePath("/menu");
+    revalidateTag("public-menu", { expire: 0 });
 
     return NextResponse.json({
       success: true,
-      data: updatedDish,
+      data: serializeDish(updatedDish),
       message: "Plato actualizado exitosamente",
       error: null,
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Error al actualizar plato:", error);
     return NextResponse.json(
       {
         success: false,
         data: null,
         message: "Error al actualizar plato",
-        error: error.message,
+        error: "Update failed",
       },
       { status: 500 }
     );
@@ -112,17 +156,34 @@ export async function PUT(
 }
 
 export async function DELETE(
-  request: Request,
+  _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const authUser = await getSessionUser();
+    if (!authUser || (authUser.role !== "ADMIN" && authUser.role !== "SUPER_ADMIN")) {
+      return NextResponse.json(
+        { success: false, data: null, message: "No autorizado", error: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
     const { id } = await params;
+    const existing = await prisma.dish.findUnique({ where: { id }, select: { id: true } });
+    if (!existing) {
+      return NextResponse.json(
+        { success: false, data: null, message: "Plato no encontrado", error: "Not found" },
+        { status: 404 }
+      );
+    }
+
     await prisma.dish.delete({
       where: { id },
     });
 
     revalidatePath("/");
     revalidatePath("/menu");
+    revalidateTag("public-menu", { expire: 0 });
 
     return NextResponse.json({
       success: true,
@@ -130,17 +191,16 @@ export async function DELETE(
       message: "Plato eliminado exitosamente",
       error: null,
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Error al eliminar plato:", error);
     return NextResponse.json(
       {
         success: false,
         data: null,
         message: "Error al eliminar plato",
-        error: error.message,
+        error: "Delete failed",
       },
       { status: 500 }
     );
   }
 }
-

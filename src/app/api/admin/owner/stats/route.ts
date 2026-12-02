@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
-import { parseSessionPayment } from "@/lib/caja-helpers";
+import { parseSessionPayment, roundCop } from "@/lib/caja-helpers";
 import { getBogotaDayBounds } from "@/lib/formatters";
 
 export const dynamic = "force-dynamic";
@@ -16,31 +16,39 @@ export async function GET() {
         { status: 401 }
       );
     }
+    if (session.role !== "SUPER_ADMIN") {
+      return NextResponse.json(
+        { success: false, message: "Acceso exclusivo para Super Admin", error: "Forbidden" },
+        { status: 403 }
+      );
+    }
 
-    // 1. Rango del día en hora Colombia (Bogotá, UTC-5)
     const { startDate, endDate } = getBogotaDayBounds();
 
-    // 2. Turno de caja abierto actualmente
     const activeShift = await prisma.cashShift.findFirst({
       where: { status: "OPEN" },
       orderBy: { openedAt: "desc" },
     });
 
-    // 3. Ventas cobradas hoy (TableSession cerrada hoy)
-    const closedSessionsToday = await prisma.tableSession.findMany({
+    const paidSessionsToday = await prisma.tableSession.findMany({
       where: {
-        status: "CLOSED",
-        closedAt: {
-          gte: startDate,
-          lte: endDate,
-        },
+        status: { not: "CANCELLED" },
+        OR: [
+          { paidAt: { gte: startDate, lte: endDate } },
+          {
+            paidAt: null,
+            status: "CLOSED",
+            closedAt: { gte: startDate, lte: endDate },
+          },
+        ],
       },
       include: {
         items: {
           where: { status: { not: "CANCELLED" } },
         },
+        payment: true,
       },
-      orderBy: { closedAt: "desc" },
+      orderBy: [{ paidAt: "desc" }, { closedAt: "desc" }],
     });
 
     let salesTotal = 0;
@@ -50,27 +58,23 @@ export async function GET() {
     let salesMesas = 0;
     let salesBarra = 0;
 
-    closedSessionsToday.forEach((s) => {
+    paidSessionsToday.forEach((s) => {
       const parsed = parseSessionPayment(s);
-      salesTotal += parsed.total;
-      salesCash += parsed.cash;
-      salesDigital += parsed.digital;
-      salesCard += parsed.card;
+      salesTotal = roundCop(salesTotal + parsed.total);
+      salesCash = roundCop(salesCash + parsed.cash);
+      salesDigital = roundCop(salesDigital + parsed.digital);
+      salesCard = roundCop(salesCard + parsed.card);
 
       if (s.tableNumber.toUpperCase().includes("BARRA")) {
-        salesBarra += parsed.total;
+        salesBarra = roundCop(salesBarra + parsed.total);
       } else {
-        salesMesas += parsed.total;
+        salesMesas = roundCop(salesMesas + parsed.total);
       }
     });
 
-    // 4. Gastos operativos registrados hoy
     const expensesToday = await prisma.expense.findMany({
       where: {
-        date: {
-          gte: startDate,
-          lte: endDate,
-        },
+        date: { gte: startDate, lte: endDate },
       },
       orderBy: { date: "desc" },
     });
@@ -80,21 +84,19 @@ export async function GET() {
     let expensesDigital = 0;
 
     expensesToday.forEach((exp) => {
-      const amt = Number(exp.amount || 0);
-      expensesTotal += amt;
+      const amt = roundCop(exp.amount || 0);
+      expensesTotal = roundCop(expensesTotal + amt);
       if (exp.paymentMethod === "CASH") {
-        expensesCash += amt;
+        expensesCash = roundCop(expensesCash + amt);
       } else {
-        expensesDigital += amt;
+        expensesDigital = roundCop(expensesDigital + amt);
       }
     });
 
-    // 5. Arqueo y cálculo de efectivo en vivo
-    const shiftInitialCash = activeShift ? Number(activeShift.initialCash || 0) : 0;
-    const expectedCashInDrawer = shiftInitialCash + salesCash - expensesCash;
-    const netProfitToday = salesTotal - expensesTotal;
+    const shiftInitialCash = activeShift ? roundCop(activeShift.initialCash || 0) : 0;
+    const expectedCashInDrawer = roundCop(shiftInitialCash + salesCash - expensesCash);
+    const netProfitToday = roundCop(salesTotal - expensesTotal);
 
-    // 6. Mesas activas en salón en este instante
     const activeTables = await prisma.tableSession.findMany({
       where: {
         status: { in: ["OPEN", "PENDING_CONFIRMATION", "BILL_REQUESTED"] },
@@ -116,21 +118,27 @@ export async function GET() {
     const billRequestedCount = activeTables.filter(
       (t) => t.status === "BILL_REQUESTED"
     ).length;
-    const totalPendingCashInTables = activeTables.reduce(
-      (acc, t) => acc + Number(t.total || 0),
-      0
+    const totalPendingCashInTables = roundCop(
+      activeTables
+        .filter((t) => !t.paidAt)
+        .reduce((acc, t) => acc + Number(t.total || 0), 0)
     );
 
-    // Ajustes generales (número total de mesas)
-    const settings = await prisma.restaurantSettings.findFirst({
-      select: { totalTables: true, adminPin: true },
+    const activeMasterTablesCount = await prisma.restaurantTable.count({
+      where: { isActive: true },
     });
-    const totalTablesCount = settings?.totalTables || 15;
+    const totalTablesCount =
+      activeMasterTablesCount > 0
+        ? activeMasterTablesCount
+        : (
+            await prisma.restaurantSettings.findFirst({
+              select: { totalTables: true },
+            })
+          )?.totalTables || 15;
     const occupiedTablesCount = activeTables.filter((t) => !t.tableNumber.toUpperCase().includes("BARRA")).length;
     const freeTablesCount = Math.max(0, totalTablesCount - occupiedTablesCount);
 
-    // 7. Feed de últimos cobros (últimos 8)
-    const recentSalesFeed = closedSessionsToday.slice(0, 8).map((s) => {
+    const recentSalesFeed = paidSessionsToday.slice(0, 8).map((s) => {
       const parsed = parseSessionPayment(s);
       return {
         id: s.id,
@@ -139,17 +147,16 @@ export async function GET() {
         cash: parsed.cash,
         digital: parsed.digital,
         card: parsed.card,
-        closedAt: s.closedAt,
+        closedAt: s.paidAt || s.closedAt,
         closedBy: s.closedBy || "Caja",
         itemsCount: s.items.length,
       };
     });
 
-    // 8. Feed de últimos gastos (últimos 8)
     const recentExpensesFeed = expensesToday.slice(0, 8).map((e) => ({
       id: e.id,
       description: e.description,
-      amount: Number(e.amount),
+      amount: roundCop(e.amount),
       category: e.category,
       paymentMethod: e.paymentMethod,
       responsible: e.responsible,
@@ -173,8 +180,8 @@ export async function GET() {
         kpis: {
           salesTotal,
           salesCash,
-          salesDigital: salesDigital + salesCard,
-          salesCount: closedSessionsToday.length,
+          salesDigital: roundCop(salesDigital + salesCard),
+          salesCount: paidSessionsToday.length,
           salesMesas,
           salesBarra,
           expensesTotal,
@@ -197,10 +204,10 @@ export async function GET() {
         recentExpenses: recentExpensesFeed,
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Error al obtener estadísticas del dueño:", error);
     return NextResponse.json(
-      { success: false, message: error.message || "Error al obtener estadísticas" },
+      { success: false, message: "Error al obtener estadísticas" },
       { status: 500 }
     );
   }

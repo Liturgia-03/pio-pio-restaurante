@@ -66,6 +66,26 @@ function drawRoundRect(
   ctx.closePath();
 }
 
+// Dibuja texto recortado con elipsis si excede el ancho máximo permitido
+function drawTruncatedText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  maxWidth: number
+) {
+  if (ctx.measureText(text).width <= maxWidth) {
+    ctx.fillText(text, x, y);
+    return;
+  }
+  const ellipsis = "...";
+  let end = text.length;
+  while (end > 0 && ctx.measureText(text.slice(0, end) + ellipsis).width > maxWidth) {
+    end -= 1;
+  }
+  ctx.fillText(text.slice(0, end) + ellipsis, x, y);
+}
+
 /**
  * Carga una imagen de forma asíncrona
  */
@@ -203,7 +223,7 @@ export async function generateTicketImageBlob(
   ctx.fillText("Apertura:", pad + 14, curY + 18);
   ctx.font = "700 10px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
   ctx.fillStyle = "#111827";
-  ctx.fillText(`${formatDateTime(shift.openedAt)} (${shift.openedBy})`, pad + 78, curY + 18);
+  drawTruncatedText(ctx, `${formatDateTime(shift.openedAt)} (${shift.openedBy})`, pad + 78, curY + 18, contentW - 92);
 
   // Cierre
   ctx.font = "600 10px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
@@ -220,7 +240,7 @@ export async function generateTicketImageBlob(
   ctx.fillText("Liquidado por:", pad + 14, curY + 53);
   ctx.font = "800 10px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
   ctx.fillStyle = "#d97706";
-  ctx.fillText((shift.closedBy || shift.openedBy || "Administrador").toUpperCase(), pad + 94, curY + 53);
+  drawTruncatedText(ctx, (shift.closedBy || shift.openedBy || "Administrador").toUpperCase(), pad + 94, curY + 53, contentW - 108);
 
   curY += metaBoxH + 16;
 
@@ -340,7 +360,7 @@ export async function generateTicketImageBlob(
       let metaText = `${catInfo?.label || exp.category} • ${methodLabel}`;
       if (exp.responsible) metaText += ` • Resp: ${exp.responsible}`;
       if (exp.receiptNumber) metaText += ` • #${exp.receiptNumber}`;
-      ctx.fillText(metaText, pad + 28, expItemY + 14);
+      drawTruncatedText(ctx, metaText, pad + 28, expItemY + 14, contentW - 150);
 
       // Línea divisoria muy tenue entre gastos
       if (idx < expenseCount - 1) {
@@ -604,8 +624,8 @@ export async function shareTicketImage(
         files: [file],
       });
       return { sharedAsFile: true };
-    } catch (err: any) {
-      if (err.name === "AbortError") {
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === "AbortError") {
         return { sharedAsFile: true }; // El usuario canceló la ventana de compartir
       }
     }

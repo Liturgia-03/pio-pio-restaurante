@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, UtensilsCrossed, Utensils, FolderTree, Sparkles, Plus, Zap, Crown, WalletCards, Settings } from "lucide-react";
+import { LayoutDashboard, UtensilsCrossed, Utensils, Plus, Zap, Crown, WalletCards, Settings } from "lucide-react";
 
 interface AdminBottomBarProps {
   userRole?: string | null;
@@ -31,11 +31,10 @@ export function AdminBottomBar({ userRole }: AdminBottomBarProps) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex flex-col items-center justify-center py-1.5 px-4 rounded-2xl transition-all duration-300 ease-out min-h-[48px] active:scale-95 ${
-                  isActive
-                    ? "text-amber-400 font-black bg-amber-500/15 border border-amber-500/30 shadow-md"
-                    : "text-gray-400 hover:text-gray-200"
-                }`}
+                className={`flex flex-col items-center justify-center py-1.5 px-4 rounded-2xl transition-all duration-300 ease-out min-h-[48px] active:scale-95 ${isActive
+                  ? "text-amber-400 font-black bg-amber-500/15 border border-amber-500/30 shadow-md"
+                  : "text-gray-400 hover:text-gray-200"
+                  }`}
               >
                 <Icon className="w-5 h-5 mb-0.5" />
                 <span className="text-[11px] font-bold">{item.label}</span>
@@ -64,9 +63,8 @@ export function AdminBottomBar({ userRole }: AdminBottomBarProps) {
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition-all duration-300 ease-out min-h-[44px] active:scale-95 ${
-                isActive ? "text-orange-500 font-bold scale-105" : "text-gray-400 hover:text-gray-200"
-              }`}
+              className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition-all duration-300 ease-out min-h-[44px] active:scale-95 ${isActive ? "text-orange-500 font-bold scale-105" : "text-gray-400 hover:text-gray-200"
+                }`}
             >
               <Icon className="w-5 h-5 mb-0.5" />
               <span className="text-[10px]">{item.label}</span>
@@ -92,9 +90,8 @@ export function AdminBottomBar({ userRole }: AdminBottomBarProps) {
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition-all duration-300 ease-out min-h-[44px] active:scale-95 ${
-                isActive ? "text-orange-500 font-bold scale-105" : "text-gray-400 hover:text-gray-200"
-              }`}
+              className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition-all duration-300 ease-out min-h-[44px] active:scale-95 ${isActive ? "text-orange-500 font-bold scale-105" : "text-gray-400 hover:text-gray-200"
+                }`}
             >
               <Icon className="w-5 h-5 mb-0.5" />
               <span className="text-[10px]">{item.label}</span>

@@ -1,7 +1,12 @@
 # 🍗 Pío Pío - Asadero y Restaurante
-## Sistema de Menú Digital y Panel Administrativo Mobile-First
+## Sistema Integral de Carta Digital, Salón de Mesas, Barra Rápida y Caja
 
-Aplicación web integral desarrollada a la medida para **Pío Pío Asadero y Restaurante**, basada en la carta física y el logo oficial del negocio. Combina una **Carta Digital Mobile-First** ultrarrápida para los comensales mediante código QR en mesa, y un **Panel Administrativo Ergonómico** para que el staff y la cocina gestionen disponibilidad, precios y promociones en tiempo real con una sola mano.
+Aplicación web full-stack desarrollada para **Pío Pío Asadero y Restaurante** sobre **Next.js 16 + React 19 + TypeScript**, respaldada por **PostgreSQL (Supabase) + Prisma ORM** y almacenamiento multimedia en **Cloudinary**. Integra cuatro frentes operativos:
+
+- **Carta Digital (`/menu`):** Menú QR mobile-first para comensales con pedidos en mesa o WhatsApp, estado de comanda en vivo y PWA dedicada.
+- **App de Meseros (`/waiter`):** Plataforma táctil autenticada por PIN para tomar pedidos, confirmar órdenes QR, entregar rondas y solicitar cuentas.
+- **Panel Operativo (`/admin/*`):** Control de salón y cobro de mesas (`/admin/tables`), Barra Rápida (`/admin/barra`), Caja & Contabilidad con liquidación y tirilla HD (`/admin/caja`), menú y QRs (`/admin/dishes`, `/admin/categories`, `/admin/promo-modal`, `/admin/qr`, `/admin/settings`).
+- **Panel Ejecutivo del Dueño (`/admin/owner`):** Rol exclusivo `SUPER_ADMIN` con KPIs financieros en vivo, gestión de personal y bitácora de auditoría.
 
 ---
 
@@ -16,53 +21,39 @@ npm run dev
 
 ### 2. Acceso al Panel Administrativo
 - **URL:** [http://localhost:3000/admin/login](http://localhost:3000/admin/login)
-- **Correo:** `admin@asaderopiopio.com`
-- **Contraseña:** `PioPio2026*`
+- **Credenciales:** Configuradas mediante variables de entorno (`ADMIN_INITIAL_EMAIL` y `ADMIN_INITIAL_PASSWORD`) o desde el panel de Super Admin.
 
 ---
 
 ## 📋 Carta y Estructura Basada en las Fotos de Pío Pío
 
-El menú digital ha sido configurado con las **9 categorías oficiales**, platos reales y precios exactos tomados de la carta física:
+El menú digital ha sido configurado con las **10 categorías oficiales** (`prisma/seed.ts`), platos reales y precios vigentes de la carta:
 
-1. **Pollo Completo, Medios y Cuartos:**
-   - *Pollo Asado:* Completo ($43.000) \| Medio ($25.000) \| Cuarto ($14.000)
-   - *Pollo Apanado:* Completo ($45.000) \| Medio ($25.000) \| Cuarto ($15.000)
-2. **Combos de Pollo** (con papas y ensalada):
-   - Combo Asado Pechuga y Ala ($22.000)
-   - Combo Asado Muslo y Contramuslo ($21.000)
-   - Combo 1/4 Asado ($12.000)
-   - Combo Apanado Pechuga y Ala ($21.000)
-   - Combo Apanado Muslo y Contramuslo ($21.000)
-   - Combo Apanado Pechuga ($18.000)
-   - Combo Apanado Muslo / Contramuslo ($17.000)
-3. **Asados a la Brasa** (con papas a la francesa, arepa con queso y ensalada):
-   - Mixto de Carnes ($45.000)
-   - Punta de Anca ($33.000)
-   - Churrasco ($33.000)
-   - Lomo de Cerdo ($33.000)
-   - Filete de Pechuga ($28.000)
-   - Chuzo de Carne ($25.000)
-4. **Platos Típicos:**
-   - Bandeja Paisa Completa ($30.000)
-   - Trucha Frita ($30.000)
-   - Tilapia Frita ($30.000)
-   - Sancocho de Res ($18.000)
-   - *Cazuela de Fríjol y Mondongo:* Marcados con switch de "Agotado por hoy".
-5. **Bandejas del Día** (con sopa, arroz, frijoles, huevo, ensalada y jugo):
-   - Bandeja 1/4 Pollo Asado ($25.000)
-   - Bandeja Res ($20.000) \| Cerdo ($20.000) \| Chicharrón ($20.000)
-   - Bandeja Económica 1/4 Apanado ($15.000)
-6. **Sopa y Porciones:**
-   - Consomé de Menudencias ($10.000) \| Consomé de Pescado ($10.000)
-   - Frijoles ($10.000) \| Arroz Mixto ($9.000) \| Papas Francesa ($6.000) \| Ensalada ($8.000) \| Arroz ($3.000)
-7. **Desayunos:**
-   - Calentados con Chorizo ($17.000), Carne ($17.000) y Huevos ($14.000)
-   - Huevos con Salchicha ($11.500) \| Arepa con Pajarilla ($8.500)
-8. **Menú Infantil:**
-   - Salchipapas Pío Pío ($12.000) \| Nuggets de Pollo
-9. **Bebidas y Jugos:**
-   - Gaseosa Familiar ($15.000) \| Milo Frío ($8.000) \| Jugos en Leche ($8.000) y Agua ($7.000) \| Gaseosa Personal ($4.000) \| Jugo del Día ($1.500)
+1. **Especialidades de Pollo:**
+   - *Pollo Asado:* Entero ($45.000) \| Medio ($25.000) \| Cuarto ($14.000)
+   - *Pollo Apanado:* Entero ($46.000) \| Medio ($25.000) \| Cuarto ($15.000)
+   - *Piezas Individuales:* Pechuga ($8.000) \| Contramuslo ($7.000) \| Muslo ($6.500) \| Ala ($5.500)
+2. **Combos Crocantes (Pollo Apanado)** (con papas a la francesa y ensalada):
+   - Combo Doble Presa Muslo y Contramuslo ($22.000) \| Combo Especial Crujiente Pechuga y Ala ($22.000)
+   - Combo Suprema de Pechuga ($18.000) \| Combo Muslo / Contramuslo ($17.000) \| Combo Ala ($15.000)
+3. **Combos Asados de la Casa** (con papas a la francesa y ensalada):
+   - Combo Asado Tradicional ($22.000) \| Combo Asado Especial Pechuga y Ala ($22.000) \| Combo Cuarto de Pollo Asado ($22.000)
+4. **Sopas, Arroces y Acompañamientos:**
+   - Consomé de Menudencias ($10.000) \| Consomé de Pescado ($10.000) \| Cazuelita de Frijoles ($10.000)
+   - Arroz Mixto ($9.000) \| Papas a la Francesa ($6.000) \| Ensalada Fresca ($6.000) \| Arroz Blanco ($3.000) \| *Arroz con Pollo* (disponibilidad configurable)
+5. **Desayunos Tradicionales:**
+   - Calentados con Chorizo / Carne / Huevos, Huevos con Salchicha y Arepa con Pajarilla (gestionados con switch de disponibilidad en `/admin/dishes`).
+6. **Cortes y Asados a la Plancha** (con papas a la francesa, arepa con queso y ensalada):
+   - Parrillada Mixta ($45.000) \| Punta de Anca ($33.000) \| Lomo de Cerdo ($33.000) \| Churrasco ($33.000) \| Filete de Pechuga ($28.000) \| Chuzo de Pollo ($25.000)
+7. **Sabores de Nuestra Tierra (Platos Típicos):**
+   - Trucha Dorada ($33.000) \| Tilapia Frita ($33.000) \| Bandeja Paisa Tradicional ($30.000)
+   - *Cazuela Montañera, Sancocho de Res y Mondongo:* Marcados con switch de disponibilidad en `/admin/dishes`.
+8. **Bandejas Completas** (con arroz, frijol, tajada de maduro, ensalada, limonada y consomé):
+   - Bandeja Cuarto Apanado ($25.000) \| Bandeja Cuarto Asado ($25.000) \| Bandeja Lomo de Cerdo / Res / Chicharrón ($20.000)
+9. **Menú Infantil:**
+   - Salchipapas Clásicas ($15.000) \| *Nuggets de Pollo* (disponibilidad configurable)
+10. **Bebidas Refrescantes:**
+    - Gaseosa Mega ($15.000) \| Gaseosa 1.5L ($8.000) \| Milo ($8.000) \| Jugos en Leche ($8.000) \| Jugos en Agua ($7.000) \| Gaseosa Personal ($4.000) \| Jugo del Día ($1.500) \| *Limonadas y Michelada* (disponibilidad configurable).
 
 ---
 
@@ -84,6 +75,9 @@ El menú digital ha sido configurado con las **9 categorías oficiales**, platos
 | :--- | :--- |
 | `npm run dev` | Inicia el servidor de desarrollo en Turbopack |
 | `npm run build` | Compila y optimiza la aplicación para producción |
+| `npm run lint` | Ejecuta validación estática con ESLint |
+| `npm run typecheck` | Verifica tipado estricto con TypeScript (`tsc --noEmit`) |
+| `npx prisma migrate deploy` | Aplica migraciones pendientes en PostgreSQL |
 | `npm run db:seed` | Restaura el menú completo oficial de Pío Pío con precios actualizados |
 | `npm run db:studio` | Abre el gestor visual de la base de datos |
 

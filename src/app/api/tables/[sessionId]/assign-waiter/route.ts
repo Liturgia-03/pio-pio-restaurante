@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { getStaffSession } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -8,6 +9,14 @@ export async function PATCH(
   { params }: { params: Promise<{ sessionId: string }> }
 ) {
   try {
+    const staff = await getStaffSession();
+    if (!staff) {
+      return NextResponse.json(
+        { success: false, message: "No autorizado" },
+        { status: 401 }
+      );
+    }
+
     const { sessionId } = await params;
     const body = await request.json().catch(() => ({}));
 
@@ -27,19 +36,21 @@ export async function PATCH(
       );
     }
 
-    // Si viene waiterId vacío, null o "none", se desasigna el mesero
     let newWaiterId: string | null = null;
     let waiterName = "Sin asignar (Atención en Caja)";
 
     if (body.waiterId && body.waiterId !== "none") {
+      const targetWaiterId =
+        staff.type === "WAITER" ? staff.waiter.waiterId : String(body.waiterId);
+
       const waiter = await prisma.waiter.findUnique({
-        where: { id: String(body.waiterId) },
+        where: { id: targetWaiterId },
         select: { id: true, name: true, isActive: true },
       });
 
-      if (!waiter) {
+      if (!waiter || !waiter.isActive) {
         return NextResponse.json(
-          { success: false, message: "El mesero especificado no existe" },
+          { success: false, message: "El mesero especificado no existe o está inactivo" },
           { status: 404 }
         );
       }
@@ -50,9 +61,7 @@ export async function PATCH(
 
     const updatedSession = await prisma.tableSession.update({
       where: { id: sessionId },
-      data: {
-        waiterId: newWaiterId,
-      },
+      data: { waiterId: newWaiterId },
       include: {
         waiter: {
           select: { id: true, name: true },
@@ -67,10 +76,10 @@ export async function PATCH(
         : `Mesa #${session.tableNumber} liberada de asignación (Atención en Caja)`,
       data: updatedSession,
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Error al asignar mesero a la mesa:", error);
     return NextResponse.json(
-      { success: false, message: "Error interno al asignar mesero", error: error.message },
+      { success: false, message: "Error interno al asignar mesero" },
       { status: 500 }
     );
   }

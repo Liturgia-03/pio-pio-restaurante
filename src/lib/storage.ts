@@ -22,6 +22,57 @@ export interface UploadResult {
   provider: "cloudinary" | "base64" | "local";
 }
 
+const MIME_TO_EXTENSION: Record<string, string> = {
+  "image/jpeg": ".jpg",
+  "image/png": ".png",
+  "image/webp": ".webp",
+  "image/avif": ".avif",
+};
+
+/**
+ * Detecta el tipo MIME real inspeccionando los magic bytes del buffer (no confía en headers del cliente).
+ */
+export function detectImageMime(buffer: Buffer): string | null {
+  if (buffer.length < 12) return null;
+
+  // JPEG: FF D8 FF
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return "image/jpeg";
+  }
+
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47 &&
+    buffer[4] === 0x0d &&
+    buffer[5] === 0x0a &&
+    buffer[6] === 0x1a &&
+    buffer[7] === 0x0a
+  ) {
+    return "image/png";
+  }
+
+  // WebP: RIFF....WEBP
+  if (
+    buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
+    buffer.subarray(8, 12).toString("ascii") === "WEBP"
+  ) {
+    return "image/webp";
+  }
+
+  // AVIF: ....ftypavif o ....ftypavis
+  if (buffer.subarray(4, 8).toString("ascii") === "ftyp") {
+    const brand = buffer.subarray(8, 12).toString("ascii");
+    if (brand === "avif" || brand === "avis") {
+      return "image/avif";
+    }
+  }
+
+  return null;
+}
+
 /**
  * Sube una imagen procesando según el entorno:
  * 1. Cloudinary: Si están configuradas las credenciales (Cloudinary SDK con WebP y max 800px).
@@ -31,9 +82,17 @@ export interface UploadResult {
  */
 export async function uploadImage(
   buffer: Buffer,
-  originalFilename: string,
+  _originalFilename: string,
   mimeType: string = "image/webp"
 ): Promise<UploadResult> {
+  const detectedMime = detectImageMime(buffer);
+  if (!detectedMime) {
+    throw new Error("El archivo no corresponde a una imagen válida (JPG, PNG, WebP o AVIF)");
+  }
+
+  const safeMime = MIME_TO_EXTENSION[detectedMime] ? detectedMime : mimeType;
+  const safeExt = MIME_TO_EXTENSION[safeMime] || ".webp";
+
   // 1. Camino Cloudinary (Recomendado en Producción)
   if (isCloudinaryConfigured) {
     return new Promise((resolve, reject) => {
@@ -65,7 +124,7 @@ export async function uploadImage(
   // 2. Fallback de Producción sin Cloudinary (Serverless-Safe: Cero escrituras a disco, previene EROFS)
   if (process.env.NODE_ENV === "production") {
     const base64 = buffer.toString("base64");
-    const dataUri = `data:${mimeType};base64,${base64}`;
+    const dataUri = `data:${safeMime};base64,${base64}`;
     return {
       url: dataUri,
       publicId: `datauri-${Date.now()}`,
@@ -80,8 +139,7 @@ export async function uploadImage(
   const uploadDir = path.join(process.cwd(), "public", "uploads");
   await mkdir(uploadDir, { recursive: true });
 
-  const ext = path.extname(originalFilename) || ".webp";
-  const uniqueName = `dish-${Date.now()}-${Math.random().toString(36).substring(2, 7)}${ext}`;
+  const uniqueName = `dish-${Date.now()}-${Math.random().toString(36).substring(2, 7)}${safeExt}`;
   const filePath = path.join(uploadDir, uniqueName);
 
   await writeFile(filePath, buffer);

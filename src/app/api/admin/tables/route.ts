@@ -1,11 +1,20 @@
 import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
+import { requireAdminUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
+    const adminUser = await requireAdminUser();
+    if (!adminUser) {
+      return NextResponse.json(
+        { success: false, message: "No autorizado" },
+        { status: 401 }
+      );
+    }
+
     const tables = await prisma.restaurantTable.findMany({
       orderBy: [{ sortOrder: "asc" }, { number: "asc" }],
     });
@@ -15,9 +24,14 @@ export async function GET() {
       data: tables,
       message: "Mesas obtenidas exitosamente",
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    console.error("Error al obtener mesas:", error);
     return NextResponse.json(
-      { success: false, message: "Error al obtener mesas", error: error.message },
+      {
+        success: false,
+        message: "Error al obtener mesas",
+        error: "Internal error",
+      },
       { status: 500 }
     );
   }
@@ -25,11 +39,19 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
-    const rawNumber = String(body.number || "").trim();
-    const label = body.label ? String(body.label).trim() : null;
+    const adminUser = await requireAdminUser();
+    if (!adminUser) {
+      return NextResponse.json(
+        { success: false, message: "No autorizado" },
+        { status: 401 }
+      );
+    }
 
-    if (!rawNumber) {
+    const body = await request.json().catch(() => null);
+    const rawNumber = String(body?.number || "").trim();
+    const label = body?.label ? String(body.label).trim().slice(0, 60) : null;
+
+    if (!rawNumber || rawNumber.length > 20) {
       return NextResponse.json(
         { success: false, message: "El número o identificador de mesa es requerido" },
         { status: 400 }
@@ -57,10 +79,10 @@ export async function POST(request: Request) {
       },
     });
 
-    // Sincronizar totalTables en ajustes
-    const totalCount = await prisma.restaurantTable.count();
+    // Sincronizar totalTables en ajustes con mesas activas
+    const totalCount = await prisma.restaurantTable.count({ where: { isActive: true } });
     await prisma.restaurantSettings.updateMany({
-      data: { totalTables: totalCount },
+      data: { totalTables: Math.max(1, totalCount) },
     });
 
     revalidatePath("/admin/tables");
@@ -72,9 +94,14 @@ export async function POST(request: Request) {
       data: newTable,
       message: `Mesa #${rawNumber} creada exitosamente`,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    console.error("Error al crear mesa:", error);
     return NextResponse.json(
-      { success: false, message: "Error al crear mesa", error: error.message },
+      {
+        success: false,
+        message: "Error al crear mesa",
+        error: "Internal error",
+      },
       { status: 500 }
     );
   }

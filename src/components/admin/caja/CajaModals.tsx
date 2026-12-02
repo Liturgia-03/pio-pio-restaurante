@@ -1,6 +1,6 @@
 "use client";
 
-import { createPortal } from "react-dom";
+import { ModalPortal } from "@/components/common/ModalPortal";
 import {
   WalletCards,
   DollarSign,
@@ -146,10 +146,10 @@ export function CajaModals({
   handleConfirmClearHistory,
 }: CajaModalsProps) {
   return (
-    <>
+    <ModalPortal>
       {showOpenModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overscroll-contain animate-in fade-in"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-in fade-in"
           onClick={() => setShowOpenModal(false)}
         >
           <div
@@ -290,7 +290,7 @@ export function CajaModals({
       {/* ======================================================================= */}
       {showCloseModal && activeShift && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overscroll-contain animate-in fade-in"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-in fade-in"
           onClick={() => setShowCloseModal(false)}
         >
           <div
@@ -526,7 +526,7 @@ export function CajaModals({
       {/* ======================================================================= */}
       {showExpenseModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overscroll-contain animate-in fade-in"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-in fade-in"
           onClick={() => setShowExpenseModal(false)}
         >
           <div
@@ -671,21 +671,19 @@ export function CajaModals({
       {/* MODAL 4: TIRILLA DE CIERRE Y LIQUIDACIÓN (OPCIÓN 1: FACTURA POS PREMIUM) */}
       {/* ======================================================================= */}
       {printShift &&
-        typeof document !== "undefined" &&
-        createPortal(
-          (() => {
-            const shiftExpenses = getShiftExpenses(printShift);
-            const diffVal = printShift.difference || 0;
-            const withdrawnVal =
-              printShift.withdrawnCash !== null && printShift.withdrawnCash !== undefined
-                ? printShift.withdrawnCash
-                : Math.max(0, (printShift.actualCash || 0) - (printShift.baseLeftForNext || 0));
+        (() => {
+          const shiftExpenses = getShiftExpenses(printShift);
+          const diffVal = printShift.difference || 0;
+          const withdrawnVal =
+            printShift.withdrawnCash !== null && printShift.withdrawnCash !== undefined
+              ? printShift.withdrawnCash
+              : Math.max(0, (printShift.actualCash || 0) - (printShift.baseLeftForNext || 0));
 
-            return (
-              <div
-                className="fixed inset-0 z-[9999] bg-black/85 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4 overscroll-contain animate-in fade-in"
-                onClick={() => setPrintShift(null)}
-              >
+          return (
+            <div
+              className="fixed inset-0 z-[9999] bg-black/85 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto overscroll-contain animate-in fade-in"
+              onClick={() => setPrintShift(null)}
+            >
                 <div
                   className="w-full max-w-md bg-white text-gray-900 rounded-3xl p-4 sm:p-6 shadow-2xl space-y-3.5 text-xs max-h-[90dvh] sm:max-h-[92vh] overflow-y-auto overscroll-contain my-auto"
                   onClick={(e) => e.stopPropagation()}
@@ -979,15 +977,13 @@ export function CajaModals({
               </div>
             </div>
           </div>
-        );
-      })(),
-      document.body
-    )}
+          );
+        })()}
 
       {/* MODAL 5: CONFIRMACIÓN PREVIA PARA LIMPIEZA DE HISTORIAL */}
       {showClearHistoryModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overscroll-contain animate-in fade-in"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-in fade-in"
           onClick={() => setShowClearHistoryModal(false)}
         >
           <div
@@ -1071,6 +1067,6 @@ export function CajaModals({
           </div>
         </div>
       )}
-    </>
+    </ModalPortal>
   );
 }

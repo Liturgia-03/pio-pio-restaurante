@@ -22,6 +22,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
+import { ModalPortal } from "@/components/common/ModalPortal";
 import { formatPrice, formatDateTime, formatTime, formatDate } from "@/lib/formatters";
 import { EXPENSE_CATEGORIES } from "@/lib/caja-helpers";
 import { useBodyScrollLock } from "@/lib/use-body-scroll-lock";
@@ -977,11 +978,12 @@ export function OwnerDashboardView() {
         </div>
       )}
 
+      <ModalPortal>
       {/* ======================================================================= */}
       {/* MODAL 1: CREAR USUARIO CAJERO                                          */}
       {/* ======================================================================= */}
       {showCreateUserModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overscroll-contain animate-in fade-in">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-in fade-in">
           <div className="w-full max-w-sm bg-[#161922] border border-gray-800 rounded-3xl p-5 space-y-4 max-h-[90dvh] overflow-y-auto overscroll-contain my-auto shadow-2xl">
             <div className="flex justify-between items-center border-b border-gray-800 pb-2.5">
               <h3 className="text-sm font-black text-white">Crear Usuario del Sistema</h3>
@@ -1075,7 +1077,7 @@ export function OwnerDashboardView() {
       {/* MODAL 2: CAMBIAR CONTRASEÑA DE USUARIO                                 */}
       {/* ======================================================================= */}
       {showChangePassModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overscroll-contain animate-in fade-in">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-in fade-in">
           <div className="w-full max-w-sm bg-[#161922] border border-gray-800 rounded-3xl p-5 space-y-4 max-h-[90dvh] overflow-y-auto overscroll-contain my-auto shadow-2xl">
             <div className="flex justify-between items-center border-b border-gray-800 pb-2.5">
               <h3 className="text-sm font-black text-white">
@@ -1130,7 +1132,7 @@ export function OwnerDashboardView() {
       {/* MODAL 3: CREAR MESERO                                                  */}
       {/* ======================================================================= */}
       {showCreateWaiterModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overscroll-contain animate-in fade-in">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-in fade-in">
           <div className="w-full max-w-sm bg-[#161922] border border-gray-800 rounded-3xl p-5 space-y-4 max-h-[90dvh] overflow-y-auto overscroll-contain my-auto shadow-2xl">
             <div className="flex justify-between items-center border-b border-gray-800 pb-2.5">
               <h3 className="text-sm font-black text-white">Registrar Nuevo Mesero</h3>
@@ -1198,7 +1200,7 @@ export function OwnerDashboardView() {
       {/* MODAL 4: CAMBIAR PIN MAESTRO DE AUDITORÍA                              */}
       {/* ======================================================================= */}
       {showEditPinModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overscroll-contain animate-in fade-in">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-in fade-in">
           <div className="w-full max-w-sm bg-[#161922] border border-gray-800 rounded-3xl p-5 space-y-4 max-h-[90dvh] overflow-y-auto overscroll-contain my-auto shadow-2xl">
             <div className="flex justify-between items-center border-b border-gray-800 pb-2.5">
               <h3 className="text-sm font-black text-white">Cambiar PIN de Auditoría</h3>
@@ -1247,6 +1249,7 @@ export function OwnerDashboardView() {
           </div>
         </div>
       )}
+      </ModalPortal>
     </div>
   );
 }

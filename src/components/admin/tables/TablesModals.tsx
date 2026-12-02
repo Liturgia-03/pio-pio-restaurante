@@ -17,6 +17,7 @@ import {
   ArrowRightLeft,
 } from "lucide-react";
 import { toast } from "sonner";
+import { ModalPortal } from "@/components/common/ModalPortal";
 import { SmartImage } from "@/components/common/SmartImage";
 import { formatPrice } from "@/lib/formatters";
 import type { TableCardData, TableSessionData, WaiterItem } from "@/types";
@@ -167,7 +168,7 @@ export function TablesModals({
   handleConfirmEditPaymentSelection,
 }: TablesModalsProps) {
   return (
-    <>
+    <ModalPortal>
       {showTransferModal && selectedTable?.session && (
         <div
           className="fixed inset-0 z-55 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4 overflow-y-auto overscroll-contain animate-in fade-in"
@@ -202,11 +203,10 @@ export function TablesModals({
                     key={freeTable.tableNumber}
                     type="button"
                     onClick={() => setTargetTableNumber(freeTable.tableNumber)}
-                    className={`p-2.5 rounded-xl border text-xs font-black transition-all ${
-                      targetTableNumber === freeTable.tableNumber
-                        ? "bg-blue-600 border-blue-400 text-white ring-2 ring-blue-500/50"
-                        : "bg-[#181b20] border-gray-800 text-gray-300 hover:border-gray-700"
-                    }`}
+                    className={`p-2.5 rounded-xl border text-xs font-black transition-all ${targetTableNumber === freeTable.tableNumber
+                      ? "bg-blue-600 border-blue-400 text-white ring-2 ring-blue-500/50"
+                      : "bg-[#181b20] border-gray-800 text-gray-300 hover:border-gray-700"
+                      }`}
                   >
                     #{freeTable.tableNumber}
                   </button>
@@ -277,11 +277,10 @@ export function TablesModals({
                 <button
                   type="button"
                   onClick={() => setSelectedCategoryTab("all")}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
-                    selectedCategoryTab === "all"
-                      ? "bg-amber-500 text-black font-black"
-                      : "bg-[#14161a] text-gray-400 hover:text-white"
-                  }`}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${selectedCategoryTab === "all"
+                    ? "bg-amber-500 text-black font-black"
+                    : "bg-[#14161a] text-gray-400 hover:text-white"
+                    }`}
                 >
                   Todos
                 </button>
@@ -290,11 +289,10 @@ export function TablesModals({
                     key={cat.id}
                     type="button"
                     onClick={() => setSelectedCategoryTab(cat.id)}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
-                      selectedCategoryTab === cat.id
-                        ? "bg-amber-500 text-black font-black"
-                        : "bg-[#14161a] text-gray-400 hover:text-white"
-                    }`}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${selectedCategoryTab === cat.id
+                      ? "bg-amber-500 text-black font-black"
+                      : "bg-[#14161a] text-gray-400 hover:text-white"
+                      }`}
                   >
                     {cat.name}
                   </button>
@@ -631,19 +629,17 @@ export function TablesModals({
                         type="button"
                         onClick={() => handleAssignWaiter(selectedTable.session!.id, w.id)}
                         disabled={isActionLoading}
-                        className={`w-full p-3 rounded-2xl border text-left flex items-center justify-between transition-all ${
-                          isCurrent
-                            ? "bg-amber-500/15 border-amber-500/60 ring-1 ring-amber-500/50"
-                            : "bg-[#181b20] border-gray-800 hover:border-gray-700 hover:bg-[#1f2329]"
-                        }`}
+                        className={`w-full p-3 rounded-2xl border text-left flex items-center justify-between transition-all ${isCurrent
+                          ? "bg-amber-500/15 border-amber-500/60 ring-1 ring-amber-500/50"
+                          : "bg-[#181b20] border-gray-800 hover:border-gray-700 hover:bg-[#1f2329]"
+                          }`}
                       >
                         <div className="flex items-center gap-3">
                           <div
-                            className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-sm uppercase ${
-                              isCurrent
-                                ? "bg-amber-500 text-black shadow-md shadow-amber-500/20"
-                                : "bg-gray-800 text-gray-300 border border-gray-700"
-                            }`}
+                            className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-sm uppercase ${isCurrent
+                              ? "bg-amber-500 text-black shadow-md shadow-amber-500/20"
+                              : "bg-gray-800 text-gray-300 border border-gray-700"
+                              }`}
                           >
                             {w.name.slice(0, 2)}
                           </div>
@@ -681,11 +677,10 @@ export function TablesModals({
                 type="button"
                 onClick={() => handleAssignWaiter(selectedTable.session!.id, null)}
                 disabled={isActionLoading}
-                className={`w-full p-3 rounded-2xl border text-left flex items-center justify-between transition-all ${
-                  !selectedTable.session.waiterId
-                    ? "bg-blue-950/20 border-blue-500/50 ring-1 ring-blue-500/40"
-                    : "bg-[#14161a] border-dashed border-gray-800 hover:border-gray-700"
-                }`}
+                className={`w-full p-3 rounded-2xl border text-left flex items-center justify-between transition-all ${!selectedTable.session.waiterId
+                  ? "bg-blue-950/20 border-blue-500/50 ring-1 ring-blue-500/40"
+                  : "bg-[#14161a] border-dashed border-gray-800 hover:border-gray-700"
+                  }`}
               >
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-xl bg-gray-800/80 text-gray-400 border border-gray-700 flex items-center justify-center font-bold text-xs">
@@ -980,11 +975,10 @@ export function TablesModals({
                 <button
                   type="button"
                   onClick={() => setSelectedNewPaymentMethod("CASH")}
-                  className={`p-3 rounded-xl border text-xs font-bold flex flex-col items-center gap-1 transition-all ${
-                    selectedNewPaymentMethod === "CASH"
-                      ? "bg-amber-500/20 border-amber-500 text-amber-400 font-black"
-                      : "bg-[#181b22] border-gray-800 text-gray-300 hover:border-gray-700"
-                  }`}
+                  className={`p-3 rounded-xl border text-xs font-bold flex flex-col items-center gap-1 transition-all ${selectedNewPaymentMethod === "CASH"
+                    ? "bg-amber-500/20 border-amber-500 text-amber-400 font-black"
+                    : "bg-[#181b22] border-gray-800 text-gray-300 hover:border-gray-700"
+                    }`}
                 >
                   <DollarSign className="w-4 h-4 text-emerald-400" />
                   <span>Efectivo</span>
@@ -993,11 +987,10 @@ export function TablesModals({
                 <button
                   type="button"
                   onClick={() => setSelectedNewPaymentMethod("NEQUI")}
-                  className={`p-3 rounded-xl border text-xs font-bold flex flex-col items-center gap-1 transition-all ${
-                    selectedNewPaymentMethod === "NEQUI"
-                      ? "bg-purple-500/20 border-purple-500 text-purple-300 font-black"
-                      : "bg-[#181b22] border-gray-800 text-gray-300 hover:border-gray-700"
-                  }`}
+                  className={`p-3 rounded-xl border text-xs font-bold flex flex-col items-center gap-1 transition-all ${selectedNewPaymentMethod === "NEQUI"
+                    ? "bg-purple-500/20 border-purple-500 text-purple-300 font-black"
+                    : "bg-[#181b22] border-gray-800 text-gray-300 hover:border-gray-700"
+                    }`}
                 >
                   <Wallet className="w-4 h-4 text-purple-400" />
                   <span>Nequi / Daviplata</span>
@@ -1006,11 +999,10 @@ export function TablesModals({
                 <button
                   type="button"
                   onClick={() => setSelectedNewPaymentMethod("CARD")}
-                  className={`p-3 rounded-xl border text-xs font-bold flex flex-col items-center gap-1 transition-all ${
-                    selectedNewPaymentMethod === "CARD"
-                      ? "bg-blue-500/20 border-blue-500 text-blue-300 font-black"
-                      : "bg-[#181b22] border-gray-800 text-gray-300 hover:border-gray-700"
-                  }`}
+                  className={`p-3 rounded-xl border text-xs font-bold flex flex-col items-center gap-1 transition-all ${selectedNewPaymentMethod === "CARD"
+                    ? "bg-blue-500/20 border-blue-500 text-blue-300 font-black"
+                    : "bg-[#181b22] border-gray-800 text-gray-300 hover:border-gray-700"
+                    }`}
                 >
                   <CreditCard className="w-4 h-4 text-blue-400" />
                   <span>Datáfono / Tarjeta</span>
@@ -1019,11 +1011,10 @@ export function TablesModals({
                 <button
                   type="button"
                   onClick={() => setSelectedNewPaymentMethod("MIXED")}
-                  className={`p-3 rounded-xl border text-xs font-bold flex flex-col items-center gap-1 transition-all ${
-                    selectedNewPaymentMethod === "MIXED"
-                      ? "bg-emerald-500/20 border-emerald-500 text-emerald-300 font-black"
-                      : "bg-[#181b22] border-gray-800 text-gray-300 hover:border-gray-700"
-                  }`}
+                  className={`p-3 rounded-xl border text-xs font-bold flex flex-col items-center gap-1 transition-all ${selectedNewPaymentMethod === "MIXED"
+                    ? "bg-emerald-500/20 border-emerald-500 text-emerald-300 font-black"
+                    : "bg-[#181b22] border-gray-800 text-gray-300 hover:border-gray-700"
+                    }`}
                 >
                   <RotateCcw className="w-4 h-4 text-emerald-400" />
                   <span>Pago Mixto</span>
@@ -1081,6 +1072,6 @@ export function TablesModals({
           </div>
         </div>
       )}
-    </>
+    </ModalPortal>
   );
 }

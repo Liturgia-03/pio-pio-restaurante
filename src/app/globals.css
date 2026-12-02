@@ -87,6 +87,16 @@ body {
   }
 }
 
+/* Transición de página sin transform para nunca crear un containing block sobre position: fixed */
+@keyframes fadeInPage {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
 @keyframes logoGlowPulse {
   0%, 100% {
     transform: scale(1);

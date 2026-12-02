@@ -15,6 +15,7 @@ import {
   Smartphone,
   Layers,
 } from "lucide-react";
+import { ModalPortal } from "@/components/common/ModalPortal";
 import { formatPrice, formatTime } from "@/lib/formatters";
 import type { TableCardData } from "@/types";
 import { TABLE_ACTIVE_BILLS, TABLE_BILL_CONFIG } from "./constants";
@@ -81,10 +82,10 @@ export function TableDetailModal({
   onCheckoutAndFree,
 }: TableDetailModalProps) {
   return (
-    <>
+    <ModalPortal>
       {selectedTable && !showAddProductModal && !itemToCancel && !showTransferModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-4 overscroll-contain animate-in fade-in"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto overscroll-contain animate-in fade-in"
           onClick={() => onClose()}
         >
           <div
@@ -812,6 +813,6 @@ export function TableDetailModal({
           </div>
         </div>
       )}
-    </>
+    </ModalPortal>
   );
 }

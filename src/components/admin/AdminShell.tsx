@@ -104,7 +104,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         />
         <main
           key={pathname}
-          className="flex-1 p-4 sm:p-6 max-w-5xl w-full mx-auto animate-[fadeInUpSoft_0.32s_cubic-bezier(0.16,1,0.3,1)_both]"
+          className="flex-1 p-4 sm:p-6 max-w-5xl w-full mx-auto animate-[fadeInPage_0.24s_ease-out]"
         >
           {children}
         </main>
